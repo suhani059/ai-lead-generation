@@ -76,14 +76,15 @@ ROLE_FAMILY_PATTERNS = {
 # Seniority keyword mappings:
 # Principal/Staff are high-level IC titles checked before Manager,
 # while generic Senior Manager maps to Manager, and Senior IC maps to Senior.
+# Handles both singular and plural (e.g. manager/managers, director/directors).
 SENIORITY_PATTERNS = [
-    ("C-Level", [r"\bchief\b", r"\bceo\b", r"\bcto\b", r"\bcfo\b", r"\bcmo\b", r"\bcpo\b", r"\bcro\b", r"\bfounder\b", r"\bco-founder\b"]),
-    ("VP", [r"\bvice\s+president\b", r"\bvp\b", r"\bevp\b", r"\bsvp\b"]),
-    ("Director", [r"\bdirector\b", r"\bhead\s+of\b"]),
-    ("Senior", [r"\bprincipal\b", r"\bstaff\b"]),
-    ("Manager", [r"\bmanager\b", r"\blead\b", r"\bsupervisor\b", r"\bteam\s+lead\b"]),
-    ("Senior", [r"\bsenior\b", r"\bsr\.?\b"]),
-    ("Entry", [r"\bjunior\b", r"\bjr\.?\b", r"\bassociate\b", r"\bintern\b", r"\btrainee\b", r"\banalyst\b", r"\bassistant\b"]),
+    ("C-Level", [r"\bchiefs?\b", r"\bceos?\b", r"\bctos?\b", r"\bcfos?\b", r"\bcmos?\b", r"\bcpos?\b", r"\bcros?\b", r"\bfounders?\b", r"\bco-founders?\b"]),
+    ("VP", [r"\bvice\s+presidents?\b", r"\bvps?\b", r"\bevps?\b", r"\bsvps?\b"]),
+    ("Director", [r"\bdirectors?\b", r"\bheads?\s+of\b"]),
+    ("Senior", [r"\bprincipals?\b", r"\bstaffs?\b"]),
+    ("Manager", [r"\bmanagers?\b", r"\bleads?\b", r"\bsupervisors?\b", r"\bteam\s+leads?\b"]),
+    ("Senior", [r"\bseniors?\b", r"\bsr\.?\b"]),
+    ("Entry", [r"\bjuniors?\b", r"\bjr\.?\b", r"\bassociates?\b", r"\binterns?\b", r"\btrainees?\b", r"\banalysts?\b", r"\bassistants?\b"]),
 ]
 
 
