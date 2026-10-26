@@ -91,6 +91,19 @@ class IndiaSourceAdapter(BaseSourceAdapter):
             "source_url": "https://zerodha.com/about/team",
             "snippet": "Arjun Patel is Chief Technology Officer at Zerodha, architecting low-latency stock trading systems.",
         },
+        {
+            "name": "Rohan Deshmukh",
+            "title": "Senior Software Engineer - Backend",
+            "company": "Flipkart",
+            "domain": "flipkart.com",
+            "website": "https://www.flipkart.com",
+            "location": "Bengaluru",
+            "country": "India",
+            "industry": "Technology",
+            "source_name": "Flipkart Tech Directory",
+            "source_url": "https://www.flipkart.com/tech-team/rohan-deshmukh",
+            "snippet": "Rohan Deshmukh is a Senior Software Engineer on the Flipkart supply chain core platforms team.",
+        },
     ]
 
     def __init__(self, external_search_client=None):
