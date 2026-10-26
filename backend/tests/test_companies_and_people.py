@@ -17,7 +17,7 @@ def test_create_and_get_company(client: TestClient):
     data = response.json()
     assert data["id"] is not None
     assert data["normalized_domain"] == "infosys.com"
-    assert data["normalized_name"] == "infosys limited"
+    assert data["normalized_name"] == "infosys"
 
     # Fetch by ID
     get_res = client.get(f"/api/companies/{data['id']}")

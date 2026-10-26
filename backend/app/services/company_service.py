@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from backend.app.models.company import Company
 from backend.app.schemas.company import CompanyCreate, CompanyUpdate
 from backend.app.repositories.company_repo import CompanyRepository
+from backend.app.pipeline.normalization import normalize_domain, normalize_company_name
 
 
 class CompanyService:
@@ -25,7 +26,7 @@ class CompanyService:
         return self.repo.list(skip=skip, limit=limit)
 
     def create_company(self, payload: CompanyCreate) -> Company:
-        clean_domain = payload.domain.strip().lower()
+        clean_domain = normalize_domain(payload.domain)
         if self.repo.get_by_domain(clean_domain):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -34,10 +35,10 @@ class CompanyService:
 
         company = Company(
             name=payload.name.strip(),
-            normalized_name=payload.name.strip().lower(),
+            normalized_name=normalize_company_name(payload.name),
             domain=payload.domain.strip(),
             normalized_domain=clean_domain,
-            website=payload.website.strip() if payload.website else None,
+            website=payload.website.strip() if payload.website else f"https://{clean_domain}",
             industry=payload.industry.strip() if payload.industry else None,
             normalized_industry=payload.industry.strip().lower() if payload.industry else None,
             location=payload.location.strip() if payload.location else None,

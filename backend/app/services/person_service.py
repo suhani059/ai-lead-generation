@@ -7,6 +7,7 @@ from backend.app.models.person import Person
 from backend.app.schemas.person import PersonCreate, PersonUpdate
 from backend.app.repositories.person_repo import PersonRepository
 from backend.app.repositories.company_repo import CompanyRepository
+from backend.app.pipeline.normalization import normalize_person_name, classify_title
 
 
 class PersonService:
@@ -40,8 +41,8 @@ class PersonService:
                 detail=f"Cannot associate person: Company {payload.company_id} does not exist",
             )
 
-        norm_name = payload.full_name.strip().lower()
-        norm_title = payload.job_title.strip().lower()
+        display_name, norm_name = normalize_person_name(payload.full_name)
+        norm_title, detected_family, detected_seniority = classify_title(payload.job_title)
 
         # 2. Check profile_url uniqueness if provided
         if payload.profile_url:
@@ -68,12 +69,12 @@ class PersonService:
 
         person = Person(
             company_id=payload.company_id,
-            full_name=payload.full_name.strip(),
+            full_name=display_name or payload.full_name.strip(),
             normalized_name=norm_name,
             job_title=payload.job_title.strip(),
             normalized_title=norm_title,
-            role_family=payload.role_family.strip() if payload.role_family else None,
-            seniority_level=payload.seniority_level.strip() if payload.seniority_level else None,
+            role_family=payload.role_family or detected_family,
+            seniority_level=payload.seniority_level or detected_seniority,
             location=payload.location.strip() if payload.location else None,
             country=payload.country.strip() if payload.country else None,
             profile_url=clean_url,
