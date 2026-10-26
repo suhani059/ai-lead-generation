@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
-from backend.app.schemas.person import PersonCreate, PersonUpdate, PersonRead
+from backend.app.schemas.person import PersonCreate, PersonUpdate, PersonRead, PersonDetailRead
 from backend.app.services.person_service import PersonService
 
 router = APIRouter(prefix="/people", tags=["People"])
@@ -35,6 +35,15 @@ def get_person(
     db: Session = Depends(get_db),
 ):
     """Retrieve a person by ID."""
+    return PersonService(db).get_person(person_id)
+
+
+@router.get("/{person_id}/detail", response_model=PersonDetailRead)
+def get_person_detail(
+    person_id: int,
+    db: Session = Depends(get_db),
+):
+    """Retrieve full lead details including evidentiary sources and snippets."""
     return PersonService(db).get_person(person_id)
 
 

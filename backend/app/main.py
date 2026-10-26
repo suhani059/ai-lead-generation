@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.api.routes.companies import router as companies_router
 from backend.app.api.routes.people import router as people_router
+from backend.app.api.routes.removal import router as removal_router
 
 app = FastAPI(
     title="AI-Powered Lead Generation API",
@@ -21,6 +22,7 @@ app.add_middleware(
 # Include API routers
 app.include_router(companies_router, prefix="/api")
 app.include_router(people_router, prefix="/api")
+app.include_router(removal_router, prefix="/api")
 
 
 @app.get("/health", tags=["System"])

@@ -1,0 +1,89 @@
+from starlette.testclient import TestClient
+from backend.app.repositories.source_repo import SourceRepository
+
+
+def test_add_and_retrieve_person_evidence(client: TestClient, db_session):
+    # 1. Create company and person
+    c_res = client.post("/api/companies", json={"name": "Zomato", "domain": "zomato.com"})
+    company_id = c_res.json()["id"]
+
+    p_res = client.post(
+        "/api/people",
+        json={
+            "company_id": company_id,
+            "full_name": "Deepinder Goyal",
+            "job_title": "Founder & CEO",
+            "profile_url": "https://example.com/deepinder",
+            "email_status": "inferred",
+        },
+    )
+    person_id = p_res.json()["id"]
+
+    # 2. Add an evidentiary source and snippet
+    source_repo = SourceRepository(db_session)
+    source = source_repo.get_or_create(
+        name="Official Leadership Page",
+        source_type="company_website",
+        base_url="https://zomato.com/leadership",
+        reliability_score=0.95,
+    )
+    source_repo.add_person_evidence(
+        person_id=person_id,
+        source_id=source.id,
+        source_url="https://zomato.com/leadership",
+        extracted_snippet="Deepinder Goyal is the Founder and Chief Executive Officer of Zomato.",
+        confidence_label="verified",
+    )
+
+    # 3. Retrieve lead detail and verify evidence
+    detail_res = client.get(f"/api/people/{person_id}/detail")
+    assert detail_res.status_code == 200
+    data = detail_res.json()
+    assert len(data["evidence"]) == 1
+    evidence_item = data["evidence"][0]
+    assert evidence_item["confidence_label"] == "verified"
+    assert "Chief Executive Officer" in evidence_item["extracted_snippet"]
+    assert evidence_item["source"]["name"] == "Official Leadership Page"
+    assert evidence_item["source"]["reliability_score"] == 0.95
+
+
+def test_removal_request_expunges_matching_individual(client: TestClient):
+    # 1. Create company and person
+    c_res = client.post("/api/companies", json={"name": "Swiggy", "domain": "swiggy.com"})
+    company_id = c_res.json()["id"]
+
+    profile_url = "https://example.com/privacy-subject"
+    p_res = client.post(
+        "/api/people",
+        json={
+            "company_id": company_id,
+            "full_name": "John Doe",
+            "job_title": "Product Lead",
+            "profile_url": profile_url,
+            "email": "john.doe@swiggy.com",
+            "email_status": "inferred",
+        },
+    )
+    person_id = p_res.json()["id"]
+
+    # 2. Submit privacy removal request
+    removal_res = client.post(
+        "/api/removal-requests",
+        json={
+            "subject_name": "John Doe",
+            "subject_profile_url": profile_url,
+            "reason": "Please remove my personal professional profile in accordance with right-to-erasure.",
+        },
+    )
+    assert removal_res.status_code == 201
+    removal_data = removal_res.json()
+    assert removal_data["status"] == "processed"
+    assert removal_data["processed_at"] is not None
+
+    # 3. Verify person is deactivated and profile details cleared
+    get_p = client.get(f"/api/people/{person_id}")
+    assert get_p.status_code == 200
+    updated_person = get_p.json()
+    assert updated_person["is_active"] is False
+    assert updated_person["profile_url"] is None
+    assert updated_person["email"] is None

@@ -25,3 +25,8 @@ class Company(Base, TimestampMixin):
         back_populates="company",
         cascade="all, delete-orphan",
     )
+    evidence: Mapped[List["CompanySource"]] = relationship(
+        "CompanySource",
+        back_populates="company",
+        cascade="all, delete-orphan",
+    )

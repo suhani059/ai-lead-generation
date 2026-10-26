@@ -37,6 +37,11 @@ class Person(Base, TimestampMixin):
 
     # Relationships
     company: Mapped["Company"] = relationship("Company", back_populates="people")
+    evidence: Mapped[list["PersonSource"]] = relationship(
+        "PersonSource",
+        back_populates="person",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (
         UniqueConstraint(

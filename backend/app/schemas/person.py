@@ -1,7 +1,8 @@
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 from pydantic import BaseModel, ConfigDict, Field
 from backend.app.schemas.company import CompanyRead
+from backend.app.schemas.evidence import PersonSourceRead
 
 
 class PersonBase(BaseModel):
@@ -48,3 +49,7 @@ class PersonRead(PersonBase):
     company: Optional[CompanyRead] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class PersonDetailRead(PersonRead):
+    evidence: List[PersonSourceRead] = []
