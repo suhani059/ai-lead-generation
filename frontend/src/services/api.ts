@@ -6,7 +6,7 @@ import type {
   FieldStatus,
 } from '../types/lead';
 
-const API_BASE = 'http://localhost:8000/api';
+const API_BASE = '/api';
 
 export async function submitSearch(query: string): Promise<SearchJobStatus> {
   const res = await fetch(`${API_BASE}/search`, {
