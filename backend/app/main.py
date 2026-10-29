@@ -5,6 +5,7 @@ from backend.app.api.routes.people import router as people_router
 from backend.app.api.routes.removal import router as removal_router
 from backend.app.api.routes.search import router as search_router
 from backend.app.api.routes.leads import router as leads_router
+from backend.app.api.routes.email import router as email_router
 
 app = FastAPI(
     title="AI-Powered Lead Generation API",
@@ -27,6 +28,7 @@ app.include_router(people_router, prefix="/api")
 app.include_router(removal_router, prefix="/api")
 app.include_router(search_router, prefix="/api")
 app.include_router(leads_router, prefix="/api")
+app.include_router(email_router, prefix="/api")
 
 
 @app.get("/health", tags=["System"])

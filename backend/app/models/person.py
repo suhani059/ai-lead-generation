@@ -42,6 +42,11 @@ class Person(Base, TimestampMixin):
         back_populates="person",
         cascade="all, delete-orphan",
     )
+    email_verifications: Mapped[list["EmailVerification"]] = relationship(
+        "EmailVerification",
+        back_populates="person",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (
         UniqueConstraint(

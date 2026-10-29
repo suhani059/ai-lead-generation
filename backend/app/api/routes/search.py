@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException, status
+from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db, SessionLocal
+from backend.app.core.rate_limiter import standard_limiter
 from backend.app.schemas.search import (
     SearchRequest,
     SearchJobStatus,
@@ -38,6 +39,7 @@ def _run_search_background(search_id: int):
 
 @router.post("", response_model=SearchJobStatus, status_code=status.HTTP_202_ACCEPTED)
 def create_search(
+    request: Request,
     payload: SearchRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
@@ -47,6 +49,7 @@ def create_search(
     Returns immediately with search_id for polling.
     Utilizes 24-hour shared query cache for identical normalized queries.
     """
+    standard_limiter.check(request)
     service = SearchService(db)
     job = service.create_or_get_cached_search(payload.query)
 

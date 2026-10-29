@@ -4,6 +4,7 @@ from backend.app.models.person import Person
 from backend.app.models.source import Source, PersonSource, CompanySource
 from backend.app.models.removal_request import RemovalRequest
 from backend.app.models.search import SearchJob, SearchResult
+from backend.app.models.email_verification import EmailVerification
 
 __all__ = [
     "TimestampMixin",
@@ -15,4 +16,5 @@ __all__ = [
     "RemovalRequest",
     "SearchJob",
     "SearchResult",
+    "EmailVerification",
 ]
