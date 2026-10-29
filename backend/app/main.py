@@ -1,11 +1,16 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from backend.app.core.database import Base, engine
+import backend.app.models  # noqa: F401
 from backend.app.api.routes.companies import router as companies_router
 from backend.app.api.routes.people import router as people_router
 from backend.app.api.routes.removal import router as removal_router
 from backend.app.api.routes.search import router as search_router
 from backend.app.api.routes.leads import router as leads_router
 from backend.app.api.routes.email import router as email_router
+
+# Auto-create tables for seamless local development
+Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="AI-Powered Lead Generation API",
