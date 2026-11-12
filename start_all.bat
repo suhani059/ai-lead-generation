@@ -2,8 +2,8 @@
 title LeadPulse Launcher
 cd /d "%~dp0"
 echo Starting LeadPulse Backend and Frontend...
-start "LeadPulse Backend" cmd /c "start_backend.bat"
-start "LeadPulse Frontend" cmd /c "start_frontend.bat"
+start "LeadPulse Backend" cmd /k "%~dp0start_backend.bat"
+start "LeadPulse Frontend" cmd /k "%~dp0start_frontend.bat"
 echo Both servers started!
-timeout /t 3 /nobreak >nul
+ping -n 3 127.0.0.1 >nul
 start http://localhost:5173

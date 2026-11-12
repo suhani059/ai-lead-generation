@@ -16,7 +16,7 @@ from backend.app.schemas.search import (
 )
 from backend.app.schemas.scoring import ConfidenceBreakdown
 from backend.app.pipeline.query_parser import LLMQueryParser
-from backend.app.sources.router import CountryRouter
+from backend.app.sources.provider_router import ProviderFallbackRouter
 from backend.app.pipeline.entity_resolution import EntityResolver
 from backend.app.pipeline.scoring import ConfidenceScorer
 from backend.app.repositories.source_repo import SourceRepository
@@ -26,10 +26,10 @@ CACHE_FRESHNESS_HOURS = 24
 
 
 class SearchService:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, router: ProviderFallbackRouter = None):
         self.db = db
         self.parser = LLMQueryParser()
-        self.router = CountryRouter()
+        self.router = router or ProviderFallbackRouter()
         self.resolver = EntityResolver(db)
         self.source_repo = SourceRepository(db)
 
@@ -106,17 +106,8 @@ class SearchService:
             parsed_query = self.parser.parse(job.query_text)
             job.country = parsed_query.country
 
-            # Step 2: Route to Country Adapters
-            adapters = self.router.get_adapters(parsed_query.country)
-
-            # Step 3: Discover Leads from Permitted Public Sources
-            discovered_leads = []
-            for adapter in adapters:
-                batch = adapter.discover(parsed_query)
-                discovered_leads.extend(batch)
-                if len(discovered_leads) >= parsed_query.limit:
-                    break
-
+            # Step 2: Discover Leads via Provider Fallback Orchestrator (Hunter -> Apollo -> Fallback)
+            discovered_leads, active_provider = self.router.discover(parsed_query)
             discovered_leads = discovered_leads[: parsed_query.limit]
 
             # Step 4: Entity Resolution, Evidence Lineage & Confidence Scoring

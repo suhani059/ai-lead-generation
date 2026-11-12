@@ -20,8 +20,14 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
     ]
 
-    # External APIs (configured in later phases)
+    # External APIs
     GEMINI_API_KEY: str = ""
+    HUNTER_API_KEY: str = ""
+    APOLLO_API_KEY: str = ""
+
+    # Provider Quota Controls (Prevents accidental credit overruns)
+    HUNTER_MAX_SEARCH_LEADS: int = 10
+    APOLLO_MAX_SEARCH_LEADS: int = 10
 
     model_config = SettingsConfigDict(
         env_file="backend/.env",

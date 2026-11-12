@@ -4,7 +4,9 @@ from pydantic import BaseModel, Field, field_validator
 
 class ParsedQuery(BaseModel):
     role: str = Field(..., description="Target job title or role, e.g. HR Manager, Software Engineer")
+    role_family: Optional[str] = Field(None, description="Derived role family, e.g. Human Resources, Engineering")
     seniority: Optional[str] = Field(None, description="Seniority level, e.g. Manager, Director, C-Level, Senior, Entry")
+    company: Optional[str] = Field(None, description="Target company name or domain, e.g. Stripe, Infosys")
     industry: Optional[str] = Field(None, description="Target industry, e.g. Technology, Finance, Healthcare")
     location: Optional[str] = Field(None, description="Target city or region, e.g. Bengaluru, Mumbai, London")
     country: str = Field(default="Global", description="Target country name or 'Global' (e.g. India, United States, Global)")
