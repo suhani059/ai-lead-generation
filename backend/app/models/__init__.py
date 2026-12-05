@@ -5,6 +5,7 @@ from backend.app.models.source import Source, PersonSource, CompanySource
 from backend.app.models.removal_request import RemovalRequest
 from backend.app.models.search import SearchJob, SearchResult
 from backend.app.models.email_verification import EmailVerification
+from backend.app.models.provider_quota import ProviderQuotaRecord
 
 __all__ = [
     "TimestampMixin",
@@ -17,4 +18,5 @@ __all__ = [
     "SearchJob",
     "SearchResult",
     "EmailVerification",
+    "ProviderQuotaRecord",
 ]
