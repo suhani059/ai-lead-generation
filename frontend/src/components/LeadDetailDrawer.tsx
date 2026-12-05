@@ -30,6 +30,11 @@ export const LeadDetailDrawer: React.FC<Props> = ({
   const [verifying, setVerifying] = useState(false);
   const [verificationFeedback, setVerificationFeedback] = useState<string | null>(null);
 
+  // Reset verification message when selecting a new lead
+  useEffect(() => {
+    setVerificationFeedback(null);
+  }, [lead?.id]);
+
   // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -68,12 +73,16 @@ export const LeadDetailDrawer: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-hidden bg-slate-900/50 backdrop-blur-xs flex justify-end transition-opacity"
+      className="fixed inset-0 z-50 overflow-hidden bg-slate-900/40 backdrop-blur-xs flex justify-end transition-opacity"
       role="dialog"
       aria-modal="true"
       aria-labelledby="drawer-lead-title"
+      onClick={onClose}
     >
-      <div className="w-full max-w-xl bg-white dark:bg-slate-900 h-full shadow-2xl flex flex-col border-l border-slate-200 dark:border-slate-800 transition-colors overflow-y-auto">
+      <div
+        className="w-full max-w-xl bg-white dark:bg-slate-900 h-full shadow-2xl flex flex-col border-l border-slate-200 dark:border-slate-800 transition-colors overflow-y-auto animate-slide-in-right"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Drawer Header */}
         <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between bg-slate-50/50 dark:bg-slate-800/40">
           <div>

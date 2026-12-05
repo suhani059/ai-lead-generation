@@ -5,73 +5,105 @@ interface Props {
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onOpenRemovalModal: () => void;
+  onFocusSearch?: () => void;
 }
 
 export const Header: React.FC<Props> = ({
   darkMode,
   onToggleDarkMode,
   onOpenRemovalModal,
+  onFocusSearch,
 }) => {
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm transition-colors">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        {/* Brand Logo & Name */}
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-600 dark:bg-blue-500 text-white flex items-center justify-center shadow-sm">
-            <Sparkles className="w-5 h-5" aria-hidden="true" />
+    <header className="border-b border-slate-200/70 dark:border-slate-800 bg-white/80 dark:bg-slate-900/85 backdrop-blur-md transition-colors">
+      <div className="px-5 sm:px-8 lg:px-12 h-18 flex items-center justify-between gap-4">
+        {/* Left: Brand Logo */}
+        <a
+          href="#top"
+          onClick={(e) => {
+            e.preventDefault();
+            onFocusSearch?.();
+          }}
+          className="flex items-center gap-2.5 group focus-visible:outline-none rounded-lg py-1"
+        >
+          <div className="w-9 h-9 rounded-xl bg-[#5b4cf5] text-white flex items-center justify-center shadow-sm transition-transform duration-200 group-hover:scale-105 shrink-0">
+            <Sparkles className="w-4 h-4" aria-hidden="true" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-lg text-slate-900 dark:text-white tracking-tight">
-                LeadPulse
-              </span>
-              <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-300">
-                MVP
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
-              Verifiable B2B Intelligence & Provenance
-            </p>
-          </div>
-        </div>
+          <span className="font-extrabold text-xl text-slate-900 dark:text-white tracking-tight">
+            leadpulse<span className="text-[#5b4cf5]">.</span>
+          </span>
+        </a>
 
-        {/* Right Actions: API Docs, Privacy Removal, Theme Toggle */}
-        <div className="flex items-center gap-2">
-          {/* OpenAPI Docs Link */}
-          <a
-            href="http://localhost:8000/docs"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="touch-target px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors gap-1.5"
-            title="Open backend Swagger OpenAPI interactive documentation"
+        {/* Center: Clean Editorial Navigation */}
+        <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-7 text-sm font-medium">
+          <button
+            type="button"
+            onClick={onFocusSearch}
+            className="relative py-2 text-[#5b4cf5] dark:text-[#818cf8] font-semibold transition-colors"
           >
-            <span>API Docs</span>
-            <ExternalLink className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+            <span>Discovery</span>
+            <span className="absolute left-0 right-0 bottom-0 h-0.5 rounded-full bg-[#5b4cf5] dark:bg-[#818cf8]" aria-hidden="true" />
+          </button>
+
+          <a
+            href="#results-workspace"
+            className="py-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+          >
+            Leads
           </a>
 
-          {/* Privacy & Removal Request Button */}
+          <a
+            href="http://127.0.0.1:8000/api/providers/status"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="py-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors inline-flex items-center gap-1"
+          >
+            <span>Quotas</span>
+            <ExternalLink className="w-3 h-3 opacity-60" aria-hidden="true" />
+          </a>
+
+          <a
+            href="http://127.0.0.1:8000/docs"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="py-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors inline-flex items-center gap-1"
+          >
+            <span>API Docs</span>
+            <ExternalLink className="w-3 h-3 opacity-60" aria-hidden="true" />
+          </a>
+        </nav>
+
+        {/* Right: Privacy & Theme Controls */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenRemovalModal}
-            className="touch-target px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors gap-1.5"
+            aria-label="Open privacy and data removal request modal"
+            className="touch-target px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors gap-1.5"
             title="Submit a data subject removal request (GDPR/privacy compliance)"
           >
-            <Shield className="w-4 h-4 text-slate-500" aria-hidden="true" />
-            <span className="hidden md:inline">Data Removal</span>
+            <Shield className="w-4 h-4 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+            <span className="hidden sm:inline">Data Removal</span>
           </button>
 
-          {/* Dark Mode Toggle */}
           <button
             type="button"
             onClick={onToggleDarkMode}
             aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="touch-target p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            aria-pressed={darkMode}
+            className="touch-target px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all gap-1.5 text-xs font-semibold shadow-2xs"
             title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
           >
             {darkMode ? (
-              <Sun className="w-5 h-5 text-amber-400" aria-hidden="true" />
+              <>
+                <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                <span className="hidden sm:inline">Light</span>
+              </>
             ) : (
-              <Moon className="w-5 h-5 text-slate-600" aria-hidden="true" />
+              <>
+                <Moon className="w-4 h-4 text-[#5b4cf5]" aria-hidden="true" />
+                <span className="hidden sm:inline">Dark</span>
+              </>
             )}
           </button>
         </div>

@@ -20,11 +20,11 @@ export const ResultsTable: React.FC<Props> = ({
   }
 
   return (
-    <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm overflow-hidden transition-colors">
+    <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-[var(--shadow-card)] overflow-hidden transition-colors animate-fade-in-up">
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse" role="table">
+        <table className="w-full min-w-[720px] text-left border-collapse" role="table">
           <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/75 dark:bg-slate-900/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none">
+            <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 select-none">
               <th scope="col" className="py-3.5 pl-6 pr-3">
                 Professional
               </th>
@@ -46,7 +46,7 @@ export const ResultsTable: React.FC<Props> = ({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-            {leads.map((lead) => {
+            {leads.map((lead, index) => {
               const isSelected = selectedLeadId === lead.id;
 
               return (
@@ -54,16 +54,17 @@ export const ResultsTable: React.FC<Props> = ({
                   key={lead.id}
                   onClick={() => onSelectLead(lead)}
                   tabIndex={0}
+                  style={{ animationDelay: `${Math.min(index * 45, 360)}ms` }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       onSelectLead(lead);
                     }
                   }}
-                  className={`cursor-pointer transition-colors focus-visible:outline-none focus-visible:bg-blue-50/50 dark:focus-visible:bg-blue-950/20 ${
+                  className={`group cursor-pointer transition-all duration-150 animate-fade-in-up focus-visible:outline-none focus-visible:bg-blue-50/70 dark:focus-visible:bg-blue-950/20 ${
                     isSelected
                       ? 'bg-blue-50/80 dark:bg-blue-950/40 border-l-4 border-l-blue-600'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-700/40'
+                      : 'hover:bg-blue-50/35 dark:hover:bg-slate-700/40'
                   }`}
                 >
                   {/* Professional Name & Title */}
@@ -156,12 +157,12 @@ export const ResultsTable: React.FC<Props> = ({
                         e.stopPropagation();
                         onSelectLead(lead);
                       }}
-                      className="touch-target px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1"
+                      className="touch-target px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 group-hover:border-blue-300 group-hover:text-blue-700 dark:group-hover:border-blue-600 dark:group-hover:text-blue-300 transition-all inline-flex items-center gap-1 shadow-2xs"
                       title="Inspect evidence snippets and scoring audit"
                       aria-label={`View evidence for ${lead.full_name}`}
                     >
                       <span>Evidence</span>
-                      <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      <ChevronRight className="w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
                     </button>
                   </td>
                 </tr>
