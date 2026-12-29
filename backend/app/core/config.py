@@ -15,6 +15,8 @@ class Settings(BaseSettings):
 
     # Security & CORS
     SECRET_KEY: str = "change-this-to-a-secure-random-secret-key-in-production"
+    ADMIN_API_KEY: str = ""
+    TRUSTED_PROXY_IPS: List[str] = []
     ALLOWED_ORIGINS: List[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
@@ -22,6 +24,7 @@ class Settings(BaseSettings):
 
     # External APIs
     GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     HUNTER_API_KEY: str = ""
     APOLLO_API_KEY: str = ""
 

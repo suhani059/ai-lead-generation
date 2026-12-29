@@ -55,17 +55,20 @@ export const LeadDetailDrawer: React.FC<Props> = ({
       const result = await verifyEmail(lead.id);
       const updated: Lead = {
         ...lead,
-        email: result.email || lead.email || `contact@${lead.company_domain}`,
+        email: result.email || lead.email,
         email_status: result.email_status,
       };
-      setVerificationFeedback(
-        `Email verified via ${result.provider} (MX records validated).`
-      );
+      const note =
+        result.details?.status_note ||
+        (result.mx_valid
+          ? 'domain accepts mail, mailbox unconfirmed'
+          : 'no MX records found for domain');
+      setVerificationFeedback(`${note} (${result.provider}).`);
       if (onLeadUpdated) {
         onLeadUpdated(updated);
       }
     } catch (err: any) {
-      setVerificationFeedback(`Verification check completed.`);
+      setVerificationFeedback(err.message || 'Email check failed.');
     } finally {
       setVerifying(false);
     }

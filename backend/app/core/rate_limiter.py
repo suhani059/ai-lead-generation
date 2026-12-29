@@ -2,6 +2,7 @@ import time
 from collections import defaultdict
 from typing import Dict, List
 from fastapi import Request, HTTPException, status
+from backend.app.core.config import settings
 
 
 class SlidingWindowRateLimiter:
@@ -17,11 +18,13 @@ class SlidingWindowRateLimiter:
         self._day_buckets: Dict[str, List[float]] = defaultdict(list)
 
     def _get_client_key(self, request: Request) -> str:
-        # Key on client host IP
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        return request.client.host if request.client else "unknown_client"
+        # Never trust X-Forwarded-For from arbitrary clients; only honor it behind an explicit trusted proxy.
+        direct_ip = request.client.host if request.client else "unknown_client"
+        if direct_ip in settings.TRUSTED_PROXY_IPS:
+            forwarded = request.headers.get("X-Forwarded-For")
+            if forwarded:
+                return forwarded.split(",")[0].strip()
+        return direct_ip
 
     def check(self, request: Request) -> None:
         client_key = self._get_client_key(request)

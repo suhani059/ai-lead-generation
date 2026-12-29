@@ -1,5 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect, text
+from backend.app.core.config import settings
 from backend.app.core.database import Base, engine
 import backend.app.models  # noqa: F401
 from backend.app.api.routes.companies import router as companies_router
@@ -10,8 +12,16 @@ from backend.app.api.routes.leads import router as leads_router
 from backend.app.api.routes.email import router as email_router
 from backend.app.api.routes.providers import router as providers_router
 
-# Auto-create tables for seamless local development
+# Auto-create tables and ensure incremental SQLite columns exist for local dev
 Base.metadata.create_all(bind=engine)
+with engine.begin() as conn:
+    inspector = inspect(conn)
+    if "removal_requests" in inspector.get_table_names():
+        cols = {c["name"] for c in inspector.get_columns("removal_requests")}
+        if "verification_token" not in cols:
+            conn.execute(
+                text("ALTER TABLE removal_requests ADD COLUMN verification_token VARCHAR(128)")
+            )
 
 app = FastAPI(
     title="AI-Powered Lead Generation API",

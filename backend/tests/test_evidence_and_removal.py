@@ -1,4 +1,5 @@
 from starlette.testclient import TestClient
+from backend.app.models.removal_request import RemovalRequest
 from backend.app.repositories.source_repo import SourceRepository
 
 
@@ -47,12 +48,12 @@ def test_add_and_retrieve_person_evidence(client: TestClient, db_session):
     assert evidence_item["source"]["reliability_score"] == 0.95
 
 
-def test_removal_request_expunges_matching_individual(client: TestClient):
+def test_removal_request_requires_verification_before_erasure(client: TestClient, db_session):
     # 1. Create company and person
-    c_res = client.post("/api/companies", json={"name": "Swiggy", "domain": "swiggy.com"})
+    c_res = client.post("/api/companies", json={"name": "Meridian", "domain": "meridian.example"})
     company_id = c_res.json()["id"]
 
-    profile_url = "https://example.com/privacy-subject"
+    profile_url = "https://meridian.example/people/john-doe"
     p_res = client.post(
         "/api/people",
         json={
@@ -60,13 +61,13 @@ def test_removal_request_expunges_matching_individual(client: TestClient):
             "full_name": "John Doe",
             "job_title": "Product Lead",
             "profile_url": profile_url,
-            "email": "john.doe@swiggy.com",
+            "email": "john.doe@meridian.example",
             "email_status": "inferred",
         },
     )
     person_id = p_res.json()["id"]
 
-    # 2. Submit privacy removal request
+    # 2. Unauthenticated public removal submission must NOT immediately erase another user!
     removal_res = client.post(
         "/api/removal-requests",
         json={
@@ -77,10 +78,33 @@ def test_removal_request_expunges_matching_individual(client: TestClient):
     )
     assert removal_res.status_code == 201
     removal_data = removal_res.json()
-    assert removal_data["status"] == "processed"
-    assert removal_data["processed_at"] is not None
+    assert removal_data["status"] == "pending_verification"
+    assert removal_data["processed_at"] is None
+    # Verification token must never leak in public response
+    assert "verification_token" not in removal_data
 
-    # 3. Verify person is deactivated and profile details cleared
+    # Person must still be active before verification
+    still_active = client.get(f"/api/people/{person_id}").json()
+    assert still_active["is_active"] is True
+
+    # 3. Wrong verification token is rejected with 403 Forbidden
+    bad_confirm = client.post(
+        f"/api/removal-requests/{removal_data['id']}/confirm",
+        json={"token": "invalid-token"},
+    )
+    assert bad_confirm.status_code == 403
+
+    # 4. Confirming with the valid out-of-band token executes erasure
+    db_req = db_session.get(RemovalRequest, removal_data["id"])
+    good_confirm = client.post(
+        f"/api/removal-requests/{removal_data['id']}/confirm",
+        json={"token": db_req.verification_token},
+    )
+    assert good_confirm.status_code == 200
+    assert good_confirm.json()["status"] == "processed"
+    assert good_confirm.json()["processed_at"] is not None
+
+    # 5. Verify person is now deactivated and contact identifiers cleared
     get_p = client.get(f"/api/people/{person_id}")
     assert get_p.status_code == 200
     updated_person = get_p.json()

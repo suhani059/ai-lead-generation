@@ -1,6 +1,8 @@
+from unittest.mock import patch, MagicMock
+import dns.resolver
 import pytest
 from starlette.testclient import TestClient
-from fastapi import Request
+
 from backend.app.core.rate_limiter import SlidingWindowRateLimiter
 
 
@@ -20,28 +22,36 @@ def test_on_demand_email_verification_and_caching(client: TestClient):
     )
     person_id = p_res.json()["id"]
 
-    # 2. Perform on-demand verification (First Check - Cache Miss)
-    verify_res = client.post("/api/email/verify", json={"person_id": person_id})
+    mock_mx = MagicMock()
+    mock_mx.exchange = "mx1.wipro.com."
+
+    # 2. Perform on-demand dnspython MX check (First Check - Cache Miss)
+    with patch("dns.resolver.resolve", return_value=[mock_mx]):
+        verify_res = client.post("/api/email/verify", json={"person_id": person_id})
+
     assert verify_res.status_code == 200
     v_data = verify_res.json()
     assert v_data["person_id"] == person_id
     assert v_data["email"] == "ananya.roy@wipro.com"
-    assert v_data["email_status"] == "verified"
+    # Guessed pattern + MX check must NEVER be labelled "verified"
+    assert v_data["email_status"] == "inferred"
     assert v_data["mx_valid"] is True
     assert v_data["is_cached"] is False
-    assert v_data["provider"] == "DNS-MX-Engine"
+    assert v_data["provider"] == "dnspython-MX"
+    assert v_data["details"]["status_note"] == "domain accepts mail, mailbox unconfirmed"
+    assert v_data["details"]["mailbox_confirmed"] is False
 
-    # Verify person record was updated in database
+    # Verify person record was updated honestly in database
     get_p = client.get(f"/api/people/{person_id}")
-    assert get_p.json()["email_status"] == "verified"
+    assert get_p.json()["email_status"] == "inferred"
     assert get_p.json()["email"] == "ananya.roy@wipro.com"
 
-    # 3. Perform on-demand verification again (Second Check - 30-Day Cache Hit)
+    # 3. Perform on-demand check again (Second Check - 30-Day Cache Hit)
     cache_verify_res = client.post("/api/email/verify", json={"person_id": person_id})
     assert cache_verify_res.status_code == 200
     cache_data = cache_verify_res.json()
     assert cache_data["is_cached"] is True
-    assert cache_data["email_status"] == "verified"
+    assert cache_data["email_status"] == "inferred"
 
 
 def test_email_verification_nonexistent_domain(client: TestClient):
@@ -61,31 +71,31 @@ def test_email_verification_nonexistent_domain(client: TestClient):
     )
     person_id = p_res.json()["id"]
 
-    verify_res = client.post("/api/email/verify", json={"person_id": person_id})
+    with patch("dns.resolver.resolve", side_effect=dns.resolver.NXDOMAIN()):
+        verify_res = client.post("/api/email/verify", json={"person_id": person_id})
+
     assert verify_res.status_code == 200
     data = verify_res.json()
     assert data["mx_valid"] is False
-    assert data["email_status"] == "invalid"
+    assert data["email_status"] == "unavailable"
+    assert data["details"]["status_note"] == "no MX records found for domain"
 
 
-def test_sliding_window_rate_limiter_exceeded():
+def test_sliding_window_rate_limiter_exceeded_and_anti_spoof():
     # Create limiter with low threshold: 3 requests per minute
     limiter = SlidingWindowRateLimiter(requests_per_minute=3, requests_per_day=10)
 
-    # Mock minimal request
     class MockRequest:
-        client = type("Client", (), {"host": "127.0.0.1"})()
-        headers = {}
+        def __init__(self, spoofed_ip: str):
+            self.client = type("Client", (), {"host": "198.51.100.10"})()
+            self.headers = {"X-Forwarded-For": spoofed_ip}
 
-    req = MockRequest()
+    # Rotating X-Forwarded-For headers from untrusted client must NOT bypass rate limits
+    limiter.check(MockRequest("10.0.0.1"))
+    limiter.check(MockRequest("10.0.0.2"))
+    limiter.check(MockRequest("10.0.0.3"))
 
-    # First 3 calls succeed
-    limiter.check(req)
-    limiter.check(req)
-    limiter.check(req)
-
-    # 4th call must raise HTTPException 429
     with pytest.raises(Exception) as excinfo:
-        limiter.check(req)
+        limiter.check(MockRequest("10.0.0.4"))
     assert "429" in str(excinfo.value)
     assert "Rate limit exceeded" in str(excinfo.value.detail)

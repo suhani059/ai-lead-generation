@@ -13,7 +13,7 @@ export const RemovalModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const [profileUrl, setProfileUrl] = useState('');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [submittedStatus, setSubmittedStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -28,13 +28,13 @@ export const RemovalModal: React.FC<Props> = ({ isOpen, onClose }) => {
     setSubmitting(true);
     setError(null);
     try {
-      await submitRemovalRequest({
+      const res = await submitRemovalRequest({
         subject_name: name.trim(),
         subject_email: email.trim() || undefined,
         subject_profile_url: profileUrl.trim() || undefined,
         reason: reason.trim(),
       });
-      setSuccess(true);
+      setSubmittedStatus(res.status);
     } catch (err: any) {
       setError(err.message || 'Failed to submit removal request');
     } finally {
@@ -47,7 +47,7 @@ export const RemovalModal: React.FC<Props> = ({ isOpen, onClose }) => {
     setEmail('');
     setProfileUrl('');
     setReason('');
-    setSuccess(false);
+    setSubmittedStatus(null);
     setError(null);
     onClose();
   };
@@ -88,16 +88,20 @@ export const RemovalModal: React.FC<Props> = ({ isOpen, onClose }) => {
           </button>
         </div>
 
-        {success ? (
+        {submittedStatus ? (
           <div className="py-8 text-center space-y-3">
             <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 mx-auto flex items-center justify-center">
               <CheckCircle className="w-6 h-6" aria-hidden="true" />
             </div>
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Removal Request Processed
+              {submittedStatus === 'processed'
+                ? 'Removal Request Processed'
+                : 'Removal Request Logged (Verification Pending)'}
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 max-w-sm mx-auto leading-relaxed">
-              Your request has been logged. Matching personal records, contact details, and evidence citations have been expunged or deactivated.
+              {submittedStatus === 'processed'
+                ? 'Matching personal records and contact details have been deactivated.'
+                : 'Your request has been logged. For privacy protection against unauthorized deletions, records remain unchanged until identity ownership or admin review is confirmed.'}
             </p>
             <button
               type="button"

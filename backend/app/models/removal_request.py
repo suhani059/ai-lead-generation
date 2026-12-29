@@ -14,5 +14,8 @@ class RemovalRequest(Base, TimestampMixin):
     subject_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
     subject_profile_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True, index=True)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(50), default="processed", nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(50), default="pending_verification", nullable=False
+    )  # pending_verification | processed | rejected
+    verification_token: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     processed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

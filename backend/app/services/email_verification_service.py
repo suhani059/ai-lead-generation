@@ -1,7 +1,8 @@
 import re
-import socket
 from datetime import datetime, timezone, timedelta
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Dict, Any
+import dns.resolver
+import dns.exception
 from sqlalchemy.orm import Session
 from sqlalchemy import select, desc
 from fastapi import HTTPException, status
@@ -40,31 +41,32 @@ class EmailVerificationService:
         return candidates
 
     @staticmethod
-    def check_domain_mx(domain: str) -> bool:
+    def lookup_domain_mx(domain: str) -> Tuple[bool, List[str]]:
         """
-        Validates whether the target company domain has configured mail exchange records.
-        Uses low-level socket getaddrinfo check or DNS query.
+        Perform real DNS MX record resolution using dnspython.
+        Returns (mx_valid, sorted_mx_hosts). Does NOT confirm an individual mailbox.
         """
         clean_domain = normalize_domain(domain)
-        if not clean_domain:
-            return False
-
-        # Known mock / test corporate domains always valid
-        known_valid_domains = [
-            "infosys.com", "tcs.com", "wipro.com", "google.com",
-            "microsoft.com", "zomato.com", "swiggy.com", "zerodha.com",
-            "stripe.com", "datadoghq.com", "spotify.com", "shopify.com",
-            "flipkart.com", "amazon.com", "amazon.in"
-        ]
-        if clean_domain in known_valid_domains:
-            return True
+        if not clean_domain or clean_domain.endswith(".example"):
+            return False, []
 
         try:
-            # Check if domain resolves to network IP
-            socket.gethostbyname(clean_domain)
-            return True
+            answers = dns.resolver.resolve(clean_domain, "MX", lifetime=3.0)
+            mx_hosts = sorted(
+                (str(rdata.exchange).rstrip(".") for rdata in answers),
+                key=lambda h: h,
+            )
+            return len(mx_hosts) > 0, mx_hosts
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers, dns.exception.Timeout):
+            return False, []
         except Exception:
-            return False
+            return False, []
+
+    @classmethod
+    def check_domain_mx(cls, domain: str) -> bool:
+        """Boolean convenience wrapper around dnspython MX lookup."""
+        valid, _ = cls.lookup_domain_mx(domain)
+        return valid
 
     def verify_person_email(
         self,
@@ -106,6 +108,7 @@ class EmailVerificationService:
             )
 
         # 2. Determine target email candidate
+        is_pattern_guess = False
         if explicit_email:
             candidate_email = explicit_email.strip().lower()
         elif person.email:
@@ -113,33 +116,36 @@ class EmailVerificationService:
         else:
             candidates = self.generate_candidate_emails(person.full_name, domain)
             candidate_email = candidates[0]
+            is_pattern_guess = True
 
-        # 3. Perform Domain & MX Verification
+        # 3. Perform real dnspython MX Lookup
         email_domain = candidate_email.split("@")[-1] if "@" in candidate_email else domain
-        mx_valid = self.check_domain_mx(email_domain)
+        mx_valid, mx_hosts = self.lookup_domain_mx(email_domain)
 
-        # 4. Strict Compliance & Status Assignment
-        # Never guess an email and call it verified without proof
+        # 4. Honest Compliance & Status Assignment:
+        # MX check only proves the domain accepts mail — NEVER mark a guessed/unconfirmed mailbox as "verified".
+        provider = "dnspython-MX"
         if mx_valid:
-            status_label = "verified"
-            provider = "DNS-MX-Engine"
-            provider_resp = {
+            status_label = "inferred"
+            provider_resp: Dict[str, Any] = {
+                "status_note": "domain accepts mail, mailbox unconfirmed",
                 "mx_records_found": True,
+                "mx_hosts": mx_hosts[:5],
+                "mailbox_confirmed": False,
+                "pattern_guessed": is_pattern_guess,
                 "domain": email_domain,
-                "syntax_valid": True,
-                "disposable": False,
             }
-            # Update person model
             person.email = candidate_email
-            person.email_status = "verified"
+            person.email_status = "inferred"
         else:
-            status_label = "invalid"
-            provider = "DNS-MX-Engine"
+            status_label = "unavailable"
             provider_resp = {
+                "status_note": "no MX records found for domain",
                 "mx_records_found": False,
+                "mx_hosts": [],
+                "mailbox_confirmed": False,
+                "pattern_guessed": is_pattern_guess,
                 "domain": email_domain,
-                "syntax_valid": True,
-                "error": "Domain does not accept incoming email",
             }
             person.email_status = "unavailable"
 

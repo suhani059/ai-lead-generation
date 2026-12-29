@@ -10,6 +10,10 @@ class RemovalRequestCreate(BaseModel):
     reason: str = Field(..., min_length=5, max_length=1000)
 
 
+class RemovalConfirmRequest(BaseModel):
+    token: Optional[str] = Field(None, description="Verification token issued for this removal request")
+
+
 class RemovalRequestRead(BaseModel):
     id: int
     subject_name: str

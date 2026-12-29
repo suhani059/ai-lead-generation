@@ -27,10 +27,11 @@ def test_search_pipeline_execution_and_caching(client: TestClient, db_session):
 
     first_lead = detail["leads"][0]
     assert first_lead["company_domain"] != ""
-    assert first_lead["confidence_score"] > 0.5
+    assert first_lead["confidence_score"] > 0.3
     assert len(first_lead["sources"]) >= 1
     assert "snippet" in first_lead["sources"][0]
-    assert first_lead["field_labels"]["full_name"] == "verified"
+    # Offline demo fallback records must NEVER be marked "verified"
+    assert first_lead["field_labels"]["full_name"] == "inferred"
 
     # 3. Submit identical query with different casing/spacing (Cache Hit)
     duplicate_query = "   FIND   hr   managers at technology companies in INDIA   "

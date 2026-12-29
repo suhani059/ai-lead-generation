@@ -36,7 +36,7 @@ class ApolloSourceAdapter(BaseSourceAdapter):
             country="Global",
             reliability=0.92,
         )
-        self.api_key = api_key or settings.APOLLO_API_KEY
+        self.api_key = settings.APOLLO_API_KEY if api_key is None else api_key
         self.quota = ProviderQuota(
             provider_name="Apollo.io",
             is_active=bool(self.api_key),
@@ -109,8 +109,8 @@ class ApolloSourceAdapter(BaseSourceAdapter):
                 if remaining is not None and remaining.isdigit():
                     self.quota.remaining_credits = int(remaining)
 
-                if res.status_code == 429:
-                    self.quota.mark_exhausted("Apollo.io quota or rate limit exceeded (HTTP 429)")
+                if res.status_code in (402, 429):
+                    self.quota.mark_exhausted(f"Apollo.io quota or payment limit reached (HTTP {res.status_code})")
                     return []
 
                 if res.status_code != 200:

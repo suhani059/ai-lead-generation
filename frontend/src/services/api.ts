@@ -61,20 +61,21 @@ export async function getLeadDetail(personId: number): Promise<Lead> {
 
 export async function verifyEmail(
   personId: number
-): Promise<{ email: string; email_status: FieldStatus; provider: string; mx_valid: boolean }> {
+): Promise<{
+  email: string;
+  email_status: FieldStatus;
+  provider: string;
+  mx_valid: boolean;
+  details?: { status_note?: string; mailbox_confirmed?: boolean };
+}> {
   const res = await fetch(`${API_BASE}/email/verify`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ person_id: personId }),
   });
   if (!res.ok) {
-    // If backend endpoint is in progress or unavailable, return an inferred fallback
-    return {
-      email: 'verified@leadgen.local',
-      email_status: 'verified',
-      provider: 'DNS-MX-Check',
-      mx_valid: true,
-    };
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.detail || `Email verification failed: ${res.statusText}`);
   }
   return res.json();
 }

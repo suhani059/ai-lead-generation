@@ -29,7 +29,7 @@ class SearchService:
     def __init__(self, db: Session, router: ProviderFallbackRouter = None):
         self.db = db
         self.parser = LLMQueryParser()
-        self.router = router or ProviderFallbackRouter()
+        self.router = router or ProviderFallbackRouter(db=db)
         self.resolver = EntityResolver(db)
         self.source_repo = SourceRepository(db)
 
@@ -126,10 +126,16 @@ class SearchService:
                 resolution = self.resolver.resolve_person(lead_data, company)
                 person = resolution.person
 
-                # Attach Evidence
+                # Attach Evidence (Never label demo records as verified)
+                source_type = "demo_fallback" if lead_data.is_demo else "public_directory"
+                evidence_label = (
+                    "inferred"
+                    if (lead_data.is_demo or lead_data.source_reliability < 0.9)
+                    else "verified"
+                )
                 source = self.source_repo.get_or_create(
                     name=lead_data.source_name,
-                    source_type="public_directory",
+                    source_type=source_type,
                     base_url=lead_data.source_url,
                     reliability_score=lead_data.source_reliability,
                 )
@@ -138,7 +144,7 @@ class SearchService:
                     source_id=source.id,
                     source_url=lead_data.source_url,
                     extracted_snippet=lead_data.extracted_snippet,
-                    confidence_label="verified" if lead_data.source_reliability >= 0.9 else "inferred",
+                    confidence_label=evidence_label,
                 )
 
                 # Gather all person sources for multi-source corroboration
@@ -206,12 +212,17 @@ class SearchService:
                     )
                 )
 
-            # Field-level verification labels
+            # Field-level verification labels (demo records are always inferred, never verified)
+            is_demo_only = bool(person.evidence) and all(
+                (ev.source and ev.source.source_type == "demo_fallback")
+                for ev in person.evidence
+            )
+            base_label = "inferred" if is_demo_only else "verified"
             field_labels = {
-                "full_name": "verified",
-                "job_title": "verified",
-                "company_name": "verified",
-                "company_domain": "verified",
+                "full_name": base_label,
+                "job_title": base_label,
+                "company_name": base_label,
+                "company_domain": base_label,
                 "email": person.email_status,
                 "location": "inferred" if person.location else "unavailable",
             }

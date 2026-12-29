@@ -1,5 +1,7 @@
 import logging
-from typing import List, Tuple, Dict, Any
+from typing import List, Tuple, Dict, Optional
+from sqlalchemy.orm import Session
+
 from backend.app.schemas.query import ParsedQuery
 from backend.app.schemas.provider import ProviderQuota
 from backend.app.sources.base import BaseSourceAdapter, DiscoveredLead
@@ -7,6 +9,7 @@ from backend.app.sources.hunter_adapter import HunterSourceAdapter
 from backend.app.sources.apollo_adapter import ApolloSourceAdapter
 from backend.app.sources.india_adapter import IndiaSourceAdapter
 from backend.app.sources.global_adapter import GlobalSourceAdapter
+from backend.app.services.provider_quota_service import ProviderQuotaService
 
 logger = logging.getLogger(__name__)
 
@@ -16,22 +19,36 @@ class ProviderFallbackRouter:
     Orchestrates B2B lead discovery across API providers in strict priority order:
       1. Hunter.io (Primary)
       2. Apollo.io (Secondary failover)
-      3. Permitted Public Directories (Tertiary graceful fallback)
-    Guarantees: Never calls exhausted providers.
+      3. Fictional Demo Directory (Offline fallback only when live providers are unconfigured/exhausted)
+
+    Syncs quota state with ProviderQuotaService so exhausted providers stay locked across requests.
     """
 
     def __init__(
         self,
-        hunter_adapter: HunterSourceAdapter = None,
-        apollo_adapter: ApolloSourceAdapter = None,
+        db: Optional[Session] = None,
+        hunter_adapter: Optional[HunterSourceAdapter] = None,
+        apollo_adapter: Optional[ApolloSourceAdapter] = None,
     ):
+        self.db = db
+        self.quota_service = ProviderQuotaService(db) if db is not None else None
         self.hunter = hunter_adapter or HunterSourceAdapter()
         self.apollo = apollo_adapter or ApolloSourceAdapter()
         self.india_adapter = IndiaSourceAdapter()
         self.global_adapter = GlobalSourceAdapter()
 
+    def _sync_quota(self, adapter: BaseSourceAdapter) -> None:
+        if self.quota_service is not None and hasattr(adapter, "quota"):
+            self.quota_service.get_or_sync(adapter.quota)
+
+    def _save_quota(self, adapter: BaseSourceAdapter) -> None:
+        if self.quota_service is not None and hasattr(adapter, "quota"):
+            self.quota_service.save(adapter.quota)
+
     def get_provider_quotas(self) -> Dict[str, ProviderQuota]:
-        """Return real-time quota status of all configured commercial providers."""
+        """Return persisted quota status of all configured commercial providers."""
+        self._sync_quota(self.hunter)
+        self._sync_quota(self.apollo)
         return {
             "hunter": self.hunter.quota,
             "apollo": self.apollo.quota,
@@ -40,34 +57,32 @@ class ProviderFallbackRouter:
     def discover(self, query: ParsedQuery) -> Tuple[List[DiscoveredLead], str]:
         """
         Executes discovery following the fallback chain:
-          Hunter -> Apollo -> Public Corporate Directories.
-        Returns tuple of (discovered_leads, active_provider_name).
+          Hunter -> Apollo -> Fictional Demo Directories.
+        Syncs and persists provider exhaustion across requests.
         """
-        # 1. Attempt Primary Provider: Hunter.io
-        if self.hunter.quota.can_call:
-            logger.info("Dispatching lead discovery to Primary Provider: Hunter.io")
-            leads = self.hunter.discover(query)
-            if leads:
-                return leads, self.hunter.name
-            # If Hunter is now exhausted or returned 0, log and fall through
-            if self.hunter.quota.is_exhausted:
-                logger.warning("Hunter.io quota exhausted. Falling back to Apollo.io...")
+        commercial_providers: List[BaseSourceAdapter] = [self.hunter, self.apollo]
 
-        # 2. Attempt Secondary Provider: Apollo.io
-        if self.apollo.quota.can_call:
-            logger.info("Dispatching lead discovery to Secondary Provider: Apollo.io")
-            leads = self.apollo.discover(query)
-            if leads:
-                return leads, self.apollo.name
-            if self.apollo.quota.is_exhausted:
-                logger.warning("Apollo.io quota exhausted. Falling back to public directories...")
+        for adapter in commercial_providers:
+            self._sync_quota(adapter)
+            if not adapter.quota.can_call:
+                logger.info("Skipping %s: quota exhausted or inactive", adapter.name)
+                continue
 
-        # 3. Tertiary Fallback: Permitted Public Corporate Directories
-        logger.info("Using permitted public corporate directories as fallback.")
+            logger.info("Dispatching lead discovery to %s", adapter.name)
+            leads = adapter.discover(query)
+            self._save_quota(adapter)
+
+            if leads:
+                return leads, adapter.name
+
+            if adapter.quota.is_exhausted:
+                logger.warning("%s quota exhausted; moving to next eligible provider.", adapter.name)
+
+        # Offline demo fallback (clearly labelled fictional data, never marked verified)
+        logger.info("Using clearly labelled fictional demo fallback directories.")
         if query.country == "India":
             batch = self.india_adapter.discover(query)
         else:
             batch = self.global_adapter.discover(query)
 
-        active_provider = "Public Open Corporate Directories (Fallback)"
-        return batch, active_provider
+        return batch, "Fictional Demo Fallback (No Live API Leads)"

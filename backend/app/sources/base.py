@@ -20,6 +20,7 @@ class DiscoveredLead(BaseModel):
     source_url: str
     extracted_snippet: str
     source_reliability: float = Field(default=0.8, ge=0.0, le=1.0)
+    is_demo: bool = False
 
 
 class BaseSourceAdapter(ABC):

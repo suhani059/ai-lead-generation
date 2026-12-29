@@ -3,11 +3,9 @@ from starlette.testclient import TestClient
 import httpx
 
 from backend.app.schemas.query import ParsedQuery
-from backend.app.schemas.provider import ProviderQuota
 from backend.app.sources.hunter_adapter import HunterSourceAdapter
 from backend.app.sources.apollo_adapter import ApolloSourceAdapter
 from backend.app.sources.provider_router import ProviderFallbackRouter
-from backend.app.main import app
 
 
 def test_hunter_adapter_parses_real_lead_and_updates_quota():
@@ -28,6 +26,7 @@ def test_hunter_adapter_parses_real_lead_and_updates_quota():
                     "first_name": "Patrick",
                     "last_name": "Collison",
                     "position": "Chief Executive Officer",
+                    "verification": {"status": "valid"},
                     "sources": [{"uri": "https://stripe.com/about"}],
                 }
             ],
@@ -54,33 +53,90 @@ def test_hunter_adapter_parses_real_lead_and_updates_quota():
     assert leads[0].company_domain == "stripe.com"
     assert leads[0].email == "patrick@stripe.com"
     assert leads[0].email_status == "verified"
-    assert adapter.quota.remaining_credits == 23  # 24 from header - 1 used
+    assert leads[0].is_demo is False
+    assert adapter.quota.remaining_credits == 23
     assert adapter.quota.can_call is True
 
 
-def test_hunter_429_exhausts_quota_and_falls_back_to_apollo():
-    """Verify that when Hunter hits HTTP 429, it is marked exhausted and Apollo is called."""
-    hunter = HunterSourceAdapter(api_key="test_hunter_key")
-    apollo = ApolloSourceAdapter(api_key="test_apollo_key")
-    router = ProviderFallbackRouter(hunter_adapter=hunter, apollo_adapter=apollo)
+def test_hunter_general_search_uses_discover_endpoint():
+    """General searches without a company must query /v2/discover instead of hardcoding infosys.com/stripe.com."""
+    adapter = HunterSourceAdapter(api_key="test_hunter_key")
 
-    # Mock Hunter returning HTTP 429 (rate limit or quota exhausted)
+    mock_discover_res = MagicMock()
+    mock_discover_res.status_code = 200
+    mock_discover_res.json.return_value = {
+        "data": [
+            {"domain": "freshworks.com", "organization": "Freshworks"},
+        ]
+    }
+
+    mock_domain_res = MagicMock()
+    mock_domain_res.status_code = 200
+    mock_domain_res.headers = {"X-RateLimit-Remaining": "10"}
+    mock_domain_res.json.return_value = {
+        "data": {
+            "domain": "freshworks.com",
+            "organization": "Freshworks",
+            "emails": [
+                {
+                    "value": "hr@freshworks.com",
+                    "confidence": 75,
+                    "first_name": "Anita",
+                    "last_name": "Rao",
+                    "position": "HR Manager",
+                }
+            ],
+        }
+    }
+
+    query = ParsedQuery(
+        raw_query="Find HR Managers at technology companies in India",
+        role="HR Manager",
+        role_family="Human Resources",
+        seniority="Manager",
+        industry="Technology",
+        country="India",
+        limit=5,
+    )
+
+    with patch.object(httpx.Client, "post", return_value=mock_discover_res) as mock_post:
+        with patch.object(httpx.Client, "get", return_value=mock_domain_res) as mock_get:
+            leads = adapter.discover(query)
+
+    mock_post.assert_called_once()
+    assert "/discover" in mock_post.call_args.args[0]
+    mock_get.assert_called_once()
+    assert mock_get.call_args.kwargs["params"]["domain"] == "freshworks.com"
+    assert len(leads) == 1
+    assert leads[0].company_domain == "freshworks.com"
+    # Confidence 75 without valid verification is labelled inferred
+    assert leads[0].email_status == "inferred"
+
+
+def test_hunter_429_persists_exhaustion_across_requests(db_session):
+    """
+    Verify Requirement 6 & Issue 4:
+    When Hunter hits HTTP 429 on Request 1, exhaustion is persisted to provider_quotas.
+    Request 2 (brand-new ProviderFallbackRouter(db=db_session)) must skip Hunter with ZERO GET calls.
+    """
+    hunter1 = HunterSourceAdapter(api_key="test_hunter_key")
+    apollo1 = ApolloSourceAdapter(api_key="test_apollo_key")
+    router1 = ProviderFallbackRouter(db=db_session, hunter_adapter=hunter1, apollo_adapter=apollo1)
+
     mock_hunter_res = MagicMock()
     mock_hunter_res.status_code = 429
     mock_hunter_res.headers = {}
-    mock_hunter_res.text = "Quota Exceeded"
 
-    # Mock Apollo returning 200 with leads
     mock_apollo_res = MagicMock()
     mock_apollo_res.status_code = 200
     mock_apollo_res.headers = {"X-RateLimit-Remaining": "99"}
     mock_apollo_res.json.return_value = {
         "people": [
             {
-                "name": "Sarah Jenkins",
+                "name": "Sample Executive",
                 "title": "VP of People",
-                "organization": {"name": "Stripe", "primary_domain": "stripe.com"},
-                "email": "sarah@stripe.com",
+                "organization": {"name": "Example Corp", "primary_domain": "examplecorp.com"},
+                "email": "exec@examplecorp.com",
                 "email_status": "verified",
                 "country": "United States",
             }
@@ -88,67 +144,49 @@ def test_hunter_429_exhausts_quota_and_falls_back_to_apollo():
     }
 
     query = ParsedQuery(
-        raw_query="Find VP of People at Stripe",
+        raw_query="Find VP of People at Example Corp",
         role="VP of People",
         role_family="Human Resources",
         seniority="VP",
-        company="stripe.com",
+        company="examplecorp.com",
         country="Global",
         limit=5,
     )
 
+    # Request 1: Hunter hits 429 -> persisted to DB -> fails over to Apollo
     with patch.object(httpx.Client, "get", return_value=mock_hunter_res):
         with patch.object(httpx.Client, "post", return_value=mock_apollo_res):
-            leads, provider_used = router.discover(query)
+            leads1, provider1 = router1.discover(query)
 
-    # 1. Hunter should be marked exhausted
-    assert hunter.quota.is_exhausted is True
-    assert hunter.quota.can_call is False
+    assert len(leads1) == 1
+    assert "Apollo.io" in provider1
 
-    # 2. Leads should have been retrieved from Apollo fallback
-    assert len(leads) == 1
-    assert leads[0].full_name == "Sarah Jenkins"
-    assert "Apollo.io" in provider_used
+    # Request 2: Brand new adapters & router synced from DB
+    hunter2 = HunterSourceAdapter(api_key="test_hunter_key")
+    apollo2 = ApolloSourceAdapter(api_key="test_apollo_key")
+    router2 = ProviderFallbackRouter(db=db_session, hunter_adapter=hunter2, apollo_adapter=apollo2)
 
+    with patch.object(httpx.Client, "get") as mock_hunter_get_req2:
+        with patch.object(httpx.Client, "post", return_value=mock_apollo_res) as mock_apollo_post_req2:
+            leads2, provider2 = router2.discover(query)
 
-def test_exhausted_provider_is_never_called_again():
-    """Strict Enforcement of Requirement 6: never call a provider whose quota is exhausted."""
-    hunter = HunterSourceAdapter(api_key="test_hunter_key")
-    hunter.quota.mark_exhausted("Prior quota limit reached")
-
-    apollo = ApolloSourceAdapter(api_key="test_apollo_key")
-    router = ProviderFallbackRouter(hunter_adapter=hunter, apollo_adapter=apollo)
-
-    query = ParsedQuery(
-        raw_query="Find Engineers",
-        role="Engineer",
-        role_family="Engineering",
-        seniority="Senior",
-        country="India",
-        limit=5,
-    )
-
-    with patch.object(httpx.Client, "get") as mock_hunter_get:
-        with patch.object(httpx.Client, "post") as mock_apollo_post:
-            mock_apollo_post.return_value.status_code = 200
-            mock_apollo_post.return_value.headers = {}
-            mock_apollo_post.return_value.json.return_value = {"people": []}
-
-            router.discover(query)
-
-            # Hunter GET was NEVER called because quota.can_call was False!
-            mock_hunter_get.assert_not_called()
+    mock_hunter_get_req2.assert_not_called()
+    mock_apollo_post_req2.assert_called_once()
+    assert len(leads2) == 1
+    assert "Apollo.io" in provider2
 
 
-def test_all_providers_exhausted_gracefully_uses_public_directory():
-    """Verify Requirement 11: When all commercial APIs are exhausted, fallback to public directories."""
+def test_all_providers_exhausted_gracefully_uses_demo_fallback(db_session):
+    """When all commercial APIs are exhausted, return clearly labelled fictional demo fallback."""
     hunter = HunterSourceAdapter(api_key="test_hunter_key")
     hunter.quota.mark_exhausted("Hunter exhausted")
 
     apollo = ApolloSourceAdapter(api_key="test_apollo_key")
     apollo.quota.mark_exhausted("Apollo exhausted")
 
-    router = ProviderFallbackRouter(hunter_adapter=hunter, apollo_adapter=apollo)
+    router = ProviderFallbackRouter(db=db_session, hunter_adapter=hunter, apollo_adapter=apollo)
+    router._save_quota(hunter)
+    router._save_quota(apollo)
 
     query = ParsedQuery(
         raw_query="Find HR Managers in India",
@@ -162,7 +200,8 @@ def test_all_providers_exhausted_gracefully_uses_public_directory():
     leads, provider_used = router.discover(query)
 
     assert len(leads) > 0
-    assert "Fallback" in provider_used
+    assert all(lead.is_demo is True for lead in leads)
+    assert "Demo Fallback" in provider_used
     assert hunter.quota.can_call is False
     assert apollo.quota.can_call is False
 
@@ -176,6 +215,5 @@ def test_get_providers_status_endpoint(client: TestClient):
     assert "apollo" in data
     assert "is_active" in data["hunter"]
     assert "is_exhausted" in data["hunter"]
-    # Guarantee no secret keys are in the API response!
     assert "api_key" not in data["hunter"]
     assert "api_key" not in data["apollo"]

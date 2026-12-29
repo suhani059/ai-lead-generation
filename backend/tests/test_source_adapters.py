@@ -54,10 +54,11 @@ def test_india_source_discovery_attaches_evidence():
     assert len(leads) >= 1
 
     first_lead = leads[0]
-    assert first_lead.company_domain in ["infosys.com", "tcs.com", "wipro.com"]
-    assert len(first_lead.extracted_snippet) > 10
+    assert first_lead.is_demo is True
+    assert first_lead.company_domain.endswith(".example")
+    assert "[FICTIONAL DEMO DATA" in first_lead.extracted_snippet
     assert first_lead.source_url.startswith("https://")
-    assert first_lead.source_reliability >= 0.85
+    assert first_lead.source_reliability < 0.7
     assert first_lead.country == "India"
 
 
@@ -76,10 +77,11 @@ def test_global_source_discovery_attaches_evidence():
     assert len(leads) >= 1
 
     first_lead = leads[0]
-    assert first_lead.company_domain in ["stripe.com", "datadoghq.com", "spotify.com", "shopify.com"]
+    assert first_lead.is_demo is True
+    assert first_lead.company_domain.endswith(".example")
     assert "People" in first_lead.job_title
-    assert len(first_lead.extracted_snippet) > 15
-    assert first_lead.source_reliability >= 0.85
+    assert "[FICTIONAL DEMO DATA" in first_lead.extracted_snippet
+    assert first_lead.source_reliability < 0.7
 
 
 def test_discovery_respects_limit():

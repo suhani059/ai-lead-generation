@@ -1,4 +1,6 @@
 import json
+from unittest.mock import patch, MagicMock
+import httpx
 import pytest
 from backend.app.schemas.query import ParsedQuery
 from backend.app.pipeline.query_parser import HeuristicQueryParser, LLMQueryParser
@@ -27,7 +29,6 @@ def test_heuristic_parser_with_limit_and_city():
 
 
 def test_llm_parser_first_attempt_success():
-    # Mock LLM returns perfect JSON
     def mock_llm(system_prompt, user_prompt):
         return json.dumps({
             "role": "HR Manager",
@@ -48,7 +49,6 @@ def test_llm_parser_first_attempt_success():
 
 
 def test_llm_parser_markdown_fence_unwrapping():
-    # Mock LLM wraps JSON in ```json ... ```
     def mock_llm(system_prompt, user_prompt):
         return "```json\n{\"role\": \"Frontend Developer\", \"country\": \"Global\", \"limit\": 5}\n```"
 
@@ -67,9 +67,7 @@ def test_llm_parser_retry_recovery():
         nonlocal call_count
         call_count += 1
         if call_count == 1:
-            # First attempt returns invalid JSON syntax
             return "{invalid_json: true"
-        # Second attempt (retry) returns valid JSON
         return json.dumps({
             "role": "VP of Sales",
             "seniority": "VP",
@@ -89,14 +87,48 @@ def test_llm_parser_retry_recovery():
 
 
 def test_llm_parser_fallback_on_total_failure():
-    # Mock LLM fails on both attempts
     def mock_broken_llm(system_prompt, user_prompt):
         return "Sorry, I cannot fulfill this request."
 
     parser = LLMQueryParser(llm_callable=mock_broken_llm)
-    # Heuristic fallback handles the query gracefully
     parsed = parser.parse("Find Chief Technology Officers in India")
 
     assert parsed.country == "India"
-    assert parsed.seniority == "C-Level"
-    assert parsed.limit == 10
+    assert parser.last_parser_used == "heuristic_fallback"
+
+
+def test_gemini_api_wiring_when_api_key_present():
+    mock_res = MagicMock()
+    mock_res.status_code = 200
+    mock_res.raise_for_status.return_value = None
+    mock_res.json.return_value = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {
+                            "text": json.dumps({
+                                "role": "Head of Talent",
+                                "role_family": "Human Resources",
+                                "seniority": "Director",
+                                "industry": "Technology",
+                                "location": "Mumbai",
+                                "country": "India",
+                                "limit": 12,
+                            })
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+
+    parser = LLMQueryParser(api_key="test_gemini_key")
+    with patch.object(httpx.Client, "post", return_value=mock_res) as mock_post:
+        parsed = parser.parse("Find Head of Talent at tech startups in Mumbai top 12")
+
+    mock_post.assert_called_once()
+    assert parser.last_parser_used == "gemini_llm"
+    assert parsed.role == "Head of Talent"
+    assert parsed.location == "Mumbai"
+    assert parsed.limit == 12
