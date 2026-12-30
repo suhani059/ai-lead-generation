@@ -131,3 +131,72 @@ def test_removal_request_no_match_sets_manual_review_status(client: TestClient, 
     data = res.json()
     assert data["status"] == "no_match_manual_review"
     assert data["processed_at"] is None
+
+
+def test_admin_only_get_removal_review_queue(client: TestClient, monkeypatch):
+    """Admin-only GET /api/removal-requests returns pending_admin_review and no_match_manual_review only."""
+    monkeypatch.setattr(settings, "ADMIN_API_KEY", "super-secret-admin-key")
+
+    # Create a matching person for one processed request
+    c_res = client.post("/api/companies", json={"name": "Acme", "domain": "acme.example"})
+    p_res = client.post(
+        "/api/people",
+        json={
+            "company_id": c_res.json()["id"],
+            "full_name": "Matched User",
+            "job_title": "Engineer",
+            "email": "matched@acme.example",
+        },
+    )
+    assert p_res.status_code == 201
+
+    # 1. Public request -> pending_admin_review
+    r_pending = client.post(
+        "/api/removal-requests",
+        json={
+            "subject_name": "Public Requester",
+            "subject_email": "public@acme.example",
+            "reason": "Remove my public listing please.",
+        },
+    )
+    assert r_pending.json()["status"] == "pending_admin_review"
+
+    # 2. Admin unmatched request -> no_match_manual_review
+    r_nomatch = client.post(
+        "/api/removal-requests",
+        json={
+            "subject_name": "Unmatched Requester",
+            "subject_email": "missing@acme.example",
+            "reason": "Remove my missing profile please.",
+        },
+        headers={"X-Admin-Key": "super-secret-admin-key"},
+    )
+    assert r_nomatch.json()["status"] == "no_match_manual_review"
+
+    # 3. Admin matched request -> processed (should NOT appear in review queue)
+    r_processed = client.post(
+        "/api/removal-requests",
+        json={
+            "subject_name": "Matched User",
+            "subject_email": "matched@acme.example",
+            "reason": "Remove matched profile.",
+        },
+        headers={"X-Admin-Key": "super-secret-admin-key"},
+    )
+    assert r_processed.json()["status"] == "processed"
+
+    # Unauthenticated or wrong admin key -> 403 Forbidden
+    assert client.get("/api/removal-requests").status_code == 403
+    assert client.get("/api/removal-requests", headers={"X-Admin-Key": "wrong"}).status_code == 403
+
+    # Authorized admin -> returns only pending_admin_review and no_match_manual_review
+    list_res = client.get("/api/removal-requests", headers={"X-Admin-Key": "super-secret-admin-key"})
+    assert list_res.status_code == 200
+    items = list_res.json()
+    returned_ids = {item["id"] for item in items}
+    returned_statuses = {item["status"] for item in items}
+
+    assert r_pending.json()["id"] in returned_ids
+    assert r_nomatch.json()["id"] in returned_ids
+    assert r_processed.json()["id"] not in returned_ids
+    assert returned_statuses == {"pending_admin_review", "no_match_manual_review"}

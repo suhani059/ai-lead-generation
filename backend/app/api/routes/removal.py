@@ -1,5 +1,5 @@
-from typing import Optional
-from fastapi import APIRouter, Depends, Header, Request, status
+from typing import List, Optional
+from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
@@ -12,6 +12,26 @@ from backend.app.schemas.removal import (
 from backend.app.services.removal_service import RemovalService
 
 router = APIRouter(prefix="/removal-requests", tags=["Compliance & Privacy"])
+
+
+@router.get("", response_model=List[RemovalRequestRead])
+def list_removal_review_requests(
+    request: Request,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+    x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key"),
+    db: Session = Depends(get_db),
+):
+    """
+    Admin-only endpoint listing removal requests with status 'pending_admin_review'
+    or 'no_match_manual_review'.
+    """
+    standard_limiter.check(request)
+    return RemovalService(db).list_review_queue(
+        admin_key=x_admin_key,
+        skip=skip,
+        limit=limit,
+    )
 
 
 @router.post("", response_model=RemovalRequestRead, status_code=status.HTTP_201_CREATED)

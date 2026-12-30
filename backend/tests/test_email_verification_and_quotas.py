@@ -118,6 +118,53 @@ def test_explicit_email_check_does_not_overwrite_person_email(client: TestClient
     assert person_after["email_status"] == "verified"
 
 
+def test_explicit_email_check_not_returned_by_subsequent_normal_check(client: TestClient):
+    """An explicit-address audit record cached under person_id must be ignored by normal checks."""
+    c_res = client.post("/api/companies", json={"name": "Wipro", "domain": "wipro.com"})
+    company_id = c_res.json()["id"]
+
+    p_res = client.post(
+        "/api/people",
+        json={
+            "company_id": company_id,
+            "full_name": "Kiran Mehta",
+            "job_title": "HR Manager",
+            "email": "kiran.mehta@wipro.com",
+            "email_status": "inferred",
+        },
+    )
+    person_id = p_res.json()["id"]
+
+    mock_mx = MagicMock()
+    mock_mx.exchange = "mx1.wipro.com."
+
+    with patch("dns.resolver.resolve", return_value=[mock_mx]):
+        # 1. Explicit check with a different email
+        explicit_res = client.post(
+            "/api/email/verify",
+            json={"person_id": person_id, "email": "other-address@gmail.com"},
+        )
+        assert explicit_res.status_code == 200
+        assert explicit_res.json()["email"] == "other-address@gmail.com"
+        assert explicit_res.json()["is_cached"] is False
+
+        # 2. Normal check must ignore the explicit audit record and check the person's own email
+        normal_res = client.post(
+            "/api/email/verify",
+            json={"person_id": person_id},
+        )
+        assert normal_res.status_code == 200
+        normal_data = normal_res.json()
+        assert normal_data["email"] == "kiran.mehta@wipro.com"
+        assert normal_data["is_cached"] is False
+
+    # 3. Repeated normal check hits the normal cached record for the person's own email
+    cached_normal = client.post("/api/email/verify", json={"person_id": person_id})
+    assert cached_normal.status_code == 200
+    assert cached_normal.json()["is_cached"] is True
+    assert cached_normal.json()["email"] == "kiran.mehta@wipro.com"
+
+
 def test_sliding_window_rate_limiter_exceeded_and_anti_spoof():
     # Create limiter with low threshold: 3 requests per minute
     limiter = SlidingWindowRateLimiter(requests_per_minute=3, requests_per_day=10)

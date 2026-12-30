@@ -1,9 +1,9 @@
 import secrets
 from datetime import datetime, timezone
-from typing import Optional
+from typing import List, Optional
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy import select, desc
 
 from backend.app.core.config import settings
 from backend.app.models.removal_request import RemovalRequest
@@ -115,3 +115,29 @@ class RemovalService:
         self.db.commit()
         self.db.refresh(req)
         return req
+
+    def list_review_queue(
+        self,
+        admin_key: Optional[str] = None,
+        skip: int = 0,
+        limit: int = 50,
+    ) -> List[RemovalRequest]:
+        """Admin-only listing of removal requests awaiting review."""
+        if not self._is_valid_admin(admin_key):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Admin authorization required to view removal review queue.",
+            )
+
+        stmt = (
+            select(RemovalRequest)
+            .where(
+                RemovalRequest.status.in_(
+                    ["pending_admin_review", "no_match_manual_review"]
+                )
+            )
+            .order_by(desc(RemovalRequest.id))
+            .offset(skip)
+            .limit(limit)
+        )
+        return list(self.db.scalars(stmt).all())

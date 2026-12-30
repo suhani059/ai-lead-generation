@@ -84,31 +84,33 @@ class EmailVerificationService:
         domain = company.normalized_domain if company else ""
         now = datetime.now(timezone.utc)
         freshness_cutoff = now - timedelta(days=VERIFICATION_CACHE_DAYS)
+        explicit_clean = explicit_email.strip().lower() if explicit_email and explicit_email.strip() else None
 
-        # 1. Check 30-day verification cache
-        stmt_cache = (
-            select(EmailVerification)
-            .where(
-                EmailVerification.person_id == person_id,
-                EmailVerification.verified_at >= freshness_cutoff,
+        # 1. Check 30-day verification cache (normal checks ignore explicit-address audit records)
+        if not explicit_clean:
+            stmt_cache = (
+                select(EmailVerification)
+                .where(
+                    EmailVerification.person_id == person_id,
+                    EmailVerification.verified_at >= freshness_cutoff,
+                )
+                .order_by(desc(EmailVerification.verified_at))
             )
-            .order_by(desc(EmailVerification.verified_at))
-        )
-        cached_record = self.db.scalars(stmt_cache).first()
-        if cached_record and not explicit_email:
-            return EmailVerificationResponse(
-                person_id=person.id,
-                email=cached_record.email,
-                email_status=cached_record.status,
-                mx_valid=cached_record.mx_valid,
-                provider=cached_record.provider,
-                is_cached=True,
-                verified_at=cached_record.verified_at,
-                details=cached_record.provider_response,
-            )
+            for rec in self.db.scalars(stmt_cache).all():
+                if (rec.provider_response or {}).get("explicit_address_only"):
+                    continue
+                return EmailVerificationResponse(
+                    person_id=person.id,
+                    email=rec.email,
+                    email_status=rec.status,
+                    mx_valid=rec.mx_valid,
+                    provider=rec.provider,
+                    is_cached=True,
+                    verified_at=rec.verified_at,
+                    details=rec.provider_response,
+                )
 
         # 2. Determine target email candidate
-        explicit_clean = explicit_email.strip().lower() if explicit_email and explicit_email.strip() else None
         is_pattern_guess = False
         if explicit_clean:
             candidate_email = explicit_clean
