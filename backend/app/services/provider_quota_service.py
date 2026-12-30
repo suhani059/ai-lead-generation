@@ -7,13 +7,13 @@ from backend.app.schemas.provider import ProviderQuota
 
 
 class ProviderQuotaService:
-    """Loads and persists provider quota states so exhausted APIs stay locked across requests."""
+    """Loads and persists provider quota states so exhausted APIs stay locked until reset_date."""
 
     def __init__(self, db: Session):
         self.db = db
 
     def get_or_sync(self, quota: ProviderQuota) -> ProviderQuota:
-        """Load persisted quota state from DB and merge with configured active status."""
+        """Load persisted quota state from DB and auto-unlock if reset_date has passed."""
         stmt = select(ProviderQuotaRecord).where(
             ProviderQuotaRecord.provider_name == quota.provider_name
         )
@@ -35,31 +35,31 @@ class ProviderQuotaService:
             self.db.refresh(record)
             return quota
 
-        # Auto-unlock only if reset_date has legitimately passed
         now = datetime.now(timezone.utc)
-        if record.is_exhausted and record.reset_date:
+        if (record.is_exhausted or record.remaining_credits == 0) and record.reset_date:
             reset_dt = record.reset_date
             if reset_dt.tzinfo is None:
                 reset_dt = reset_dt.replace(tzinfo=timezone.utc)
             if now >= reset_dt:
                 record.is_exhausted = False
+                record.reset_date = None
                 record.error_message = None
+                if record.remaining_credits == 0:
+                    # Allow next probe / header refresh after cooldown or renewal
+                    record.remaining_credits = None
                 self.db.commit()
+                self.db.refresh(record)
 
-        # Sync DB state onto in-memory quota object (never re-enable if exhausted)
         quota.is_exhausted = record.is_exhausted
-        if record.remaining_credits is not None:
-            quota.remaining_credits = record.remaining_credits
-        if record.total_credits is not None:
-            quota.total_credits = record.total_credits
+        quota.remaining_credits = record.remaining_credits
+        quota.total_credits = record.total_credits
         quota.reset_date = record.reset_date
         quota.last_checked_at = record.last_checked_at
-        if record.error_message:
-            quota.error_message = record.error_message
+        quota.error_message = record.error_message
         return quota
 
     def save(self, quota: ProviderQuota) -> None:
-        """Persist updated credits or exhaustion flags back to the database."""
+        """Persist updated credits, reset_date, or exhaustion flags back to the database."""
         stmt = select(ProviderQuotaRecord).where(
             ProviderQuotaRecord.provider_name == quota.provider_name
         )

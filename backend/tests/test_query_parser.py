@@ -1,7 +1,9 @@
 import json
+import logging
 from unittest.mock import patch, MagicMock
 import httpx
 import pytest
+from backend.app.core.config import settings
 from backend.app.schemas.query import ParsedQuery
 from backend.app.pipeline.query_parser import HeuristicQueryParser, LLMQueryParser
 
@@ -132,3 +134,39 @@ def test_gemini_api_wiring_when_api_key_present():
     assert parsed.role == "Head of Talent"
     assert parsed.location == "Mumbai"
     assert parsed.limit == 12
+
+
+def test_default_gemini_model_is_current_and_parser_usage_is_logged(caplog):
+    """Default model must not be deprecated gemini-2.5-flash, and both Gemini & regex parses must log clearly."""
+    assert settings.GEMINI_MODEL != "gemini-2.5-flash"
+    assert settings.GEMINI_MODEL == "gemini-3.8-flash"
+
+    # 1. Verify regex fallback logs heuristic_fallback
+    heuristic_parser = LLMQueryParser(api_key="")
+    with caplog.at_level(logging.INFO, logger="backend.app.pipeline.query_parser"):
+        heuristic_parser.parse("Find HR Managers in India")
+    assert any("heuristic_fallback" in rec.message for rec in caplog.records)
+
+    caplog.clear()
+
+    # 2. Verify Gemini LLM parse logs gemini_llm and model name
+    mock_res = MagicMock()
+    mock_res.status_code = 200
+    mock_res.raise_for_status.return_value = None
+    mock_res.json.return_value = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {"text": json.dumps({"role": "CTO", "country": "India", "limit": 5})}
+                    ]
+                }
+            }
+        ]
+    }
+    gemini_parser = LLMQueryParser(api_key="test_gemini_key")
+    with patch.object(httpx.Client, "post", return_value=mock_res):
+        with caplog.at_level(logging.INFO, logger="backend.app.pipeline.query_parser"):
+            gemini_parser.parse("Find 5 CTOs in India")
+
+    assert any("gemini_llm" in rec.message and "gemini-3.8-flash" in rec.message for rec in caplog.records)

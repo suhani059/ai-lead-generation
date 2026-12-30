@@ -108,9 +108,10 @@ class EmailVerificationService:
             )
 
         # 2. Determine target email candidate
+        explicit_clean = explicit_email.strip().lower() if explicit_email and explicit_email.strip() else None
         is_pattern_guess = False
-        if explicit_email:
-            candidate_email = explicit_email.strip().lower()
+        if explicit_clean:
+            candidate_email = explicit_clean
         elif person.email:
             candidate_email = person.email.strip().lower()
         else:
@@ -124,6 +125,7 @@ class EmailVerificationService:
 
         # 4. Honest Compliance & Status Assignment:
         # MX check only proves the domain accepts mail — NEVER mark a guessed/unconfirmed mailbox as "verified".
+        # Also NEVER overwrite person.email when the user supplied an explicit arbitrary email to test.
         provider = "dnspython-MX"
         if mx_valid:
             status_label = "inferred"
@@ -133,10 +135,12 @@ class EmailVerificationService:
                 "mx_hosts": mx_hosts[:5],
                 "mailbox_confirmed": False,
                 "pattern_guessed": is_pattern_guess,
+                "explicit_address_only": bool(explicit_clean),
                 "domain": email_domain,
             }
-            person.email = candidate_email
-            person.email_status = "inferred"
+            if not explicit_clean:
+                person.email = candidate_email
+                person.email_status = "inferred"
         else:
             status_label = "unavailable"
             provider_resp = {
@@ -145,9 +149,11 @@ class EmailVerificationService:
                 "mx_hosts": [],
                 "mailbox_confirmed": False,
                 "pattern_guessed": is_pattern_guess,
+                "explicit_address_only": bool(explicit_clean),
                 "domain": email_domain,
             }
-            person.email_status = "unavailable"
+            if not explicit_clean:
+                person.email_status = "unavailable"
 
         # 5. Persist EmailVerification audit record
         verification_rec = EmailVerification(

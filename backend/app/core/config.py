@@ -24,7 +24,7 @@ class Settings(BaseSettings):
 
     # External APIs
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.8-flash"
     HUNTER_API_KEY: str = ""
     APOLLO_API_KEY: str = ""
 

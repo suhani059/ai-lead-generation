@@ -96,12 +96,16 @@ export const RemovalModal: React.FC<Props> = ({ isOpen, onClose }) => {
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               {submittedStatus === 'processed'
                 ? 'Removal Request Processed'
-                : 'Removal Request Logged (Verification Pending)'}
+                : submittedStatus === 'no_match_manual_review'
+                  ? 'Logged for Manual Review'
+                  : 'Routed to Admin Review'}
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 max-w-sm mx-auto leading-relaxed">
               {submittedStatus === 'processed'
                 ? 'Matching personal records and contact details have been deactivated.'
-                : 'Your request has been logged. For privacy protection against unauthorized deletions, records remain unchanged until identity ownership or admin review is confirmed.'}
+                : submittedStatus === 'no_match_manual_review'
+                  ? 'No exact database match was found, so your request has been queued for manual compliance review.'
+                  : 'Your request has been queued for admin review. Records remain unchanged until a compliance administrator verifies identity and approves erasure.'}
             </p>
             <button
               type="button"

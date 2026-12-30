@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone, timedelta
 from typing import List, Optional, Dict, Any
 import httpx
 
@@ -92,10 +93,31 @@ class HunterSourceAdapter(BaseSourceAdapter):
                     used = calls.get("used", 0)
                     self.quota.total_credits = available
                     self.quota.remaining_credits = max(0, available - used)
+                    reset_raw = data.get("reset_date")
+                    parsed_reset = None
+                    if reset_raw:
+                        try:
+                            parsed_reset = datetime.fromisoformat(str(reset_raw).replace("Z", "+00:00"))
+                        except ValueError:
+                            parsed_reset = None
                     if self.quota.remaining_credits == 0:
-                        self.quota.mark_exhausted("0 free search credits remaining on Hunter.io")
-                elif res.status_code in (402, 429):
-                    self.quota.mark_exhausted(f"Hunter.io quota exceeded (HTTP {res.status_code})")
+                        self.quota.mark_exhausted(
+                            "0 free search credits remaining on Hunter.io",
+                            reset_at=parsed_reset or (datetime.now(timezone.utc) + timedelta(days=30)),
+                        )
+                elif res.status_code == 429:
+                    retry_hdr = res.headers.get("Retry-After")
+                    cooldown = int(retry_hdr) if retry_hdr and retry_hdr.isdigit() else 60
+                    self.quota.mark_exhausted(
+                        "Hunter.io rate limit exceeded (HTTP 429 cooldown)",
+                        cooldown_seconds=cooldown,
+                        preserve_credits=True,
+                    )
+                elif res.status_code == 402:
+                    self.quota.mark_exhausted(
+                        "Hunter.io credits exhausted (HTTP 402)",
+                        reset_at=datetime.now(timezone.utc) + timedelta(days=30),
+                    )
                 elif res.status_code == 401:
                     self.quota.is_active = False
                     self.quota.error_message = "Invalid or unauthorized Hunter.io API key"
@@ -130,8 +152,20 @@ class HunterSourceAdapter(BaseSourceAdapter):
                 params={"api_key": self.api_key},
                 json=body,
             )
-            if res.status_code in (402, 429):
-                self.quota.mark_exhausted(f"Hunter.io quota/credits exhausted (HTTP {res.status_code})")
+            if res.status_code == 429:
+                retry_hdr = res.headers.get("Retry-After")
+                cooldown = int(retry_hdr) if retry_hdr and retry_hdr.isdigit() else 60
+                self.quota.mark_exhausted(
+                    "Hunter.io rate limit exceeded (HTTP 429 cooldown)",
+                    cooldown_seconds=cooldown,
+                    preserve_credits=True,
+                )
+                return []
+            if res.status_code == 402:
+                self.quota.mark_exhausted(
+                    "Hunter.io credits exhausted (HTTP 402)",
+                    reset_at=datetime.now(timezone.utc) + timedelta(days=30),
+                )
                 return []
             if res.status_code != 200:
                 logger.warning("Hunter.io /v2/discover returned status %d", res.status_code)
@@ -189,8 +223,21 @@ class HunterSourceAdapter(BaseSourceAdapter):
         if remaining is not None and remaining.isdigit():
             self.quota.remaining_credits = int(remaining)
 
-        if res.status_code in (402, 429):
-            self.quota.mark_exhausted(f"Hunter.io quota/credits exhausted (HTTP {res.status_code})")
+        if res.status_code == 429:
+            retry_hdr = res.headers.get("Retry-After")
+            cooldown = int(retry_hdr) if retry_hdr and retry_hdr.isdigit() else 60
+            self.quota.mark_exhausted(
+                "Hunter.io rate limit exceeded (HTTP 429 cooldown)",
+                cooldown_seconds=cooldown,
+                preserve_credits=True,
+            )
+            return []
+
+        if res.status_code == 402:
+            self.quota.mark_exhausted(
+                "Hunter.io credits exhausted (HTTP 402)",
+                reset_at=datetime.now(timezone.utc) + timedelta(days=30),
+            )
             return []
 
         if res.status_code != 200:

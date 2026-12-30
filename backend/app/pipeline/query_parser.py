@@ -50,7 +50,6 @@ def call_gemini_generate_content(
         "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
         "generationConfig": {
             "responseMimeType": "application/json",
-            "temperature": 0.1,
         },
     }
 
@@ -206,10 +205,16 @@ class LLMQueryParser:
         raw_query = query.strip()
         if not raw_query:
             self.last_parser_used = "heuristic_fallback"
+            logger.info("Query parsed using %s (empty query)", self.last_parser_used)
             return self.heuristic.parse("Professional")
 
         if not self.llm_callable:
             self.last_parser_used = "heuristic_fallback"
+            logger.info(
+                "Query parsed using %s (regex fallback; no GEMINI_API_KEY configured) for query=%r",
+                self.last_parser_used,
+                raw_query,
+            )
             return self.heuristic.parse(raw_query)
 
         prompt = f"Parse this search query: '{raw_query}'"
@@ -232,6 +237,13 @@ class LLMQueryParser:
                 data["raw_query"] = raw_query
                 parsed = ParsedQuery(**data)
                 self.last_parser_used = self._mode_name
+                logger.info(
+                    "Query parsed using %s (model=%s) on attempt %d for query=%r",
+                    self.last_parser_used,
+                    settings.GEMINI_MODEL if self._mode_name == "gemini_llm" else "custom",
+                    attempt + 1,
+                    raw_query,
+                )
                 return parsed
 
             except (json.JSONDecodeError, ValidationError) as e:
@@ -242,6 +254,10 @@ class LLMQueryParser:
                 logger.error("LLM call failed with unexpected exception: %s", e)
                 break
 
-        logger.info("Falling back to HeuristicQueryParser for query: %s", raw_query)
         self.last_parser_used = "heuristic_fallback"
+        logger.info(
+            "Query parsed using %s (regex fallback after LLM failure) for query=%r",
+            self.last_parser_used,
+            raw_query,
+        )
         return self.heuristic.parse(raw_query)

@@ -105,6 +105,13 @@ class SearchService:
             # Step 1: Parse Query
             parsed_query = self.parser.parse(job.query_text)
             job.country = parsed_query.country
+            logger.info(
+                "Search job %d parsed via %s (country=%s, role=%s)",
+                search_id,
+                self.parser.last_parser_used,
+                parsed_query.country,
+                parsed_query.role,
+            )
 
             # Step 2: Discover Leads via Provider Fallback Orchestrator (Hunter -> Apollo -> Fallback)
             discovered_leads, active_provider = self.router.discover(parsed_query)
@@ -212,27 +219,72 @@ class SearchService:
                     )
                 )
 
-            # Field-level verification labels (demo records are always inferred, never verified)
-            is_demo_only = bool(person.evidence) and all(
-                (ev.source and ev.source.source_type == "demo_fallback")
-                for ev in person.evidence
-            )
-            base_label = "inferred" if is_demo_only else "verified"
-            field_labels = {
-                "full_name": base_label,
-                "job_title": base_label,
-                "company_name": base_label,
-                "company_domain": base_label,
-                "email": person.email_status,
-                "location": "inferred" if person.location else "unavailable",
-            }
-
             breakdown_obj = None
             if res.confidence_breakdown:
                 try:
                     breakdown_obj = ConfidenceBreakdown(**res.confidence_breakdown)
                 except Exception:
                     pass
+
+            # Derive field_labels strictly from actual evidence (not merely non-demo status)
+            verified_non_demo_evidence = [
+                ev
+                for ev in person.evidence
+                if ev.confidence_label == "verified"
+                and ev.source is not None
+                and ev.source.source_type != "demo_fallback"
+                and ev.source.reliability_score >= 0.9
+                and bool((ev.extracted_snippet or "").strip())
+            ]
+            has_any_evidence = len(person.evidence) > 0
+            has_verified_evidence = len(verified_non_demo_evidence) > 0
+            has_conflict = bool(breakdown_obj and breakdown_obj.conflict_penalty > 0)
+
+            def _snippet_supports(text: Optional[str]) -> bool:
+                if not text:
+                    return False
+                needle = text.strip().lower()
+                return any(
+                    needle in (ev.extracted_snippet or "").lower()
+                    or needle in (ev.source_url or "").lower()
+                    for ev in verified_non_demo_evidence
+                )
+
+            if not has_any_evidence:
+                name_label = "unavailable" if not person.full_name else "inferred"
+                title_label = "unavailable" if not person.job_title else "inferred"
+                company_label = "unavailable"
+                domain_label = "unavailable"
+            elif has_verified_evidence:
+                name_label = "verified" if _snippet_supports(person.full_name) or person.profile_url else "inferred"
+                if has_conflict:
+                    title_label = "conflict"
+                else:
+                    title_label = "verified" if _snippet_supports(person.job_title) else "inferred"
+                company_label = (
+                    "verified"
+                    if (company and (_snippet_supports(company.name) or _snippet_supports(company.normalized_domain)))
+                    else "inferred"
+                )
+                domain_label = (
+                    "verified"
+                    if (company and company.normalized_domain and _snippet_supports(company.normalized_domain))
+                    else "inferred"
+                )
+            else:
+                name_label = "inferred"
+                title_label = "conflict" if has_conflict else "inferred"
+                company_label = "inferred" if company else "unavailable"
+                domain_label = "inferred" if (company and company.normalized_domain) else "unavailable"
+
+            field_labels = {
+                "full_name": name_label,
+                "job_title": title_label,
+                "company_name": company_label,
+                "company_domain": domain_label,
+                "email": person.email_status,
+                "location": "inferred" if person.location else "unavailable",
+            }
 
             last_obs = (
                 evidence_items[0].observed_at

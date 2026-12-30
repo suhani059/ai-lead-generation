@@ -23,8 +23,8 @@ def submit_removal_request(
 ):
     """
     Submit a data subject removal request (GDPR/CCPA compliance).
-    Public requests require identity verification via /confirm before erasure occurs.
-    Authorized compliance admins with X-Admin-Key may execute immediately.
+    Public requests are routed to admin review ('pending_admin_review') before any erasure occurs.
+    Authorized compliance admins with X-Admin-Key may execute immediately ('processed' or 'no_match_manual_review').
     """
     standard_limiter.check(request)
     return RemovalService(db).process_removal_request(payload, admin_key=x_admin_key)
@@ -39,7 +39,7 @@ def confirm_removal_request(
     db: Session = Depends(get_db),
 ):
     """
-    Confirm and execute a pending removal request using its verification token or X-Admin-Key.
+    Approve and execute a pending removal request via X-Admin-Key (admin review).
     """
     standard_limiter.check(request)
     return RemovalService(db).confirm_removal_request(

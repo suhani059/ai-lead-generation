@@ -1,5 +1,6 @@
 from starlette.testclient import TestClient
 from backend.app.services.search_service import SearchService
+from backend.app.sources.base import DiscoveredLead
 
 
 def test_search_pipeline_execution_and_caching(client: TestClient, db_session):
@@ -71,3 +72,76 @@ def test_list_and_filter_leads(client: TestClient, db_session):
     assert single_lead["id"] == first_lead_id
     assert single_lead["confidence_breakdown"] is not None
     assert single_lead["confidence_breakdown"]["source_reliability"] > 0.0
+
+
+def test_non_demo_lead_field_labels_depend_on_evidence_not_demo_flag(db_session):
+    """Non-demo leads from low/unverified sources must be labelled 'inferred', not 'verified'."""
+    class StubUnverifiedRouter:
+        def discover(self, parsed_query):
+            return [
+                DiscoveredLead(
+                    full_name="Alex Rivera",
+                    job_title="Engineering Lead",
+                    company_name="CloudScale Labs",
+                    company_domain="cloudscale.org",
+                    company_website="https://cloudscale.org",
+                    location="Austin",
+                    country="United States",
+                    email=None,
+                    email_status="unavailable",
+                    source_name="Third-Party Aggregator",
+                    source_url="https://aggregator.org/list",
+                    extracted_snippet="Listed under tech teams.",
+                    source_reliability=0.70,
+                    is_demo=False,
+                )
+            ], "Stub Aggregator"
+
+    svc = SearchService(db_session, router=StubUnverifiedRouter())
+    job = svc.create_or_get_cached_search("Find Engineering Lead at cloudscale.org")
+    svc.execute_pipeline(job.id)
+    detail = svc.get_search_detail(job.id)
+
+    assert len(detail.leads) == 1
+    lead = detail.leads[0]
+    # Even though is_demo=False, reliability < 0.9 & snippet doesn't verify claims -> inferred!
+    assert lead.field_labels["full_name"] == "inferred"
+    assert lead.field_labels["job_title"] == "inferred"
+    assert lead.field_labels["company_name"] == "inferred"
+    assert lead.field_labels["company_domain"] == "inferred"
+
+
+def test_non_demo_lead_with_verified_evidence_marks_corroborated_fields_verified(db_session):
+    """Non-demo leads with high-reliability verified snippets mark corroborated claims 'verified'."""
+    class StubVerifiedRouter:
+        def discover(self, parsed_query):
+            return [
+                DiscoveredLead(
+                    full_name="Elena Rostova",
+                    job_title="VP of Engineering",
+                    company_name="CloudScale Labs",
+                    company_domain="cloudscale.org",
+                    company_website="https://cloudscale.org",
+                    location="Austin",
+                    country="United States",
+                    email="elena@cloudscale.org",
+                    email_status="verified",
+                    source_name="CloudScale Official Leadership",
+                    source_url="https://cloudscale.org/leadership",
+                    extracted_snippet="Elena Rostova serves as VP of Engineering at CloudScale Labs (cloudscale.org).",
+                    source_reliability=0.95,
+                    is_demo=False,
+                )
+            ], "Official Site"
+
+    svc = SearchService(db_session, router=StubVerifiedRouter())
+    job = svc.create_or_get_cached_search("Find VP of Engineering at cloudscale.org")
+    svc.execute_pipeline(job.id)
+    detail = svc.get_search_detail(job.id)
+
+    assert len(detail.leads) == 1
+    lead = detail.leads[0]
+    assert lead.field_labels["full_name"] == "verified"
+    assert lead.field_labels["job_title"] == "verified"
+    assert lead.field_labels["company_name"] == "verified"
+    assert lead.field_labels["company_domain"] == "verified"

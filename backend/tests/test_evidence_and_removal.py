@@ -1,5 +1,5 @@
 from starlette.testclient import TestClient
-from backend.app.models.removal_request import RemovalRequest
+from backend.app.core.config import settings
 from backend.app.repositories.source_repo import SourceRepository
 
 
@@ -48,7 +48,9 @@ def test_add_and_retrieve_person_evidence(client: TestClient, db_session):
     assert evidence_item["source"]["reliability_score"] == 0.95
 
 
-def test_removal_request_requires_verification_before_erasure(client: TestClient, db_session):
+def test_removal_request_routes_public_to_admin_review_and_admin_approves(client: TestClient, monkeypatch):
+    monkeypatch.setattr(settings, "ADMIN_API_KEY", "super-secret-admin-key")
+
     # 1. Create company and person
     c_res = client.post("/api/companies", json={"name": "Meridian", "domain": "meridian.example"})
     company_id = c_res.json()["id"]
@@ -67,7 +69,7 @@ def test_removal_request_requires_verification_before_erasure(client: TestClient
     )
     person_id = p_res.json()["id"]
 
-    # 2. Unauthenticated public removal submission must NOT immediately erase another user!
+    # 2. Unauthenticated public removal submission routes to admin review without erasing records
     removal_res = client.post(
         "/api/removal-requests",
         json={
@@ -78,31 +80,30 @@ def test_removal_request_requires_verification_before_erasure(client: TestClient
     )
     assert removal_res.status_code == 201
     removal_data = removal_res.json()
-    assert removal_data["status"] == "pending_verification"
+    assert removal_data["status"] == "pending_admin_review"
     assert removal_data["processed_at"] is None
-    # Verification token must never leak in public response
     assert "verification_token" not in removal_data
 
-    # Person must still be active before verification
+    # Person must still be active before admin review
     still_active = client.get(f"/api/people/{person_id}").json()
     assert still_active["is_active"] is True
 
-    # 3. Wrong verification token is rejected with 403 Forbidden
+    # 3. Unauthorized approval attempt is rejected with 403 Forbidden
     bad_confirm = client.post(
         f"/api/removal-requests/{removal_data['id']}/confirm",
-        json={"token": "invalid-token"},
+        json={"token": "any-token"},
     )
     assert bad_confirm.status_code == 403
 
-    # 4. Confirming with the valid out-of-band token executes erasure
-    db_req = db_session.get(RemovalRequest, removal_data["id"])
-    good_confirm = client.post(
+    # 4. Authorized admin review approval executes erasure
+    admin_confirm = client.post(
         f"/api/removal-requests/{removal_data['id']}/confirm",
-        json={"token": db_req.verification_token},
+        json={},
+        headers={"X-Admin-Key": "super-secret-admin-key"},
     )
-    assert good_confirm.status_code == 200
-    assert good_confirm.json()["status"] == "processed"
-    assert good_confirm.json()["processed_at"] is not None
+    assert admin_confirm.status_code == 200
+    assert admin_confirm.json()["status"] == "processed"
+    assert admin_confirm.json()["processed_at"] is not None
 
     # 5. Verify person is now deactivated and contact identifiers cleared
     get_p = client.get(f"/api/people/{person_id}")
@@ -111,3 +112,22 @@ def test_removal_request_requires_verification_before_erasure(client: TestClient
     assert updated_person["is_active"] is False
     assert updated_person["profile_url"] is None
     assert updated_person["email"] is None
+
+
+def test_removal_request_no_match_sets_manual_review_status(client: TestClient, monkeypatch):
+    """If an approved removal request matches 0 records, status must be no_match_manual_review (not processed)."""
+    monkeypatch.setattr(settings, "ADMIN_API_KEY", "super-secret-admin-key")
+
+    res = client.post(
+        "/api/removal-requests",
+        json={
+            "subject_name": "Nonexistent Person",
+            "subject_email": "nobody@nonexistent.example",
+            "reason": "Please remove my data if listed.",
+        },
+        headers={"X-Admin-Key": "super-secret-admin-key"},
+    )
+    assert res.status_code == 201
+    data = res.json()
+    assert data["status"] == "no_match_manual_review"
+    assert data["processed_at"] is None

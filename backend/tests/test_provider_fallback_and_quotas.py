@@ -1,8 +1,11 @@
+from datetime import datetime, timezone, timedelta
 from unittest.mock import patch, MagicMock
 from starlette.testclient import TestClient
 import httpx
 
 from backend.app.schemas.query import ParsedQuery
+from backend.app.schemas.provider import ProviderQuota
+from backend.app.services.provider_quota_service import ProviderQuotaService
 from backend.app.sources.hunter_adapter import HunterSourceAdapter
 from backend.app.sources.apollo_adapter import ApolloSourceAdapter
 from backend.app.sources.provider_router import ProviderFallbackRouter
@@ -217,3 +220,73 @@ def test_get_providers_status_endpoint(client: TestClient):
     assert "is_exhausted" in data["hunter"]
     assert "api_key" not in data["hunter"]
     assert "api_key" not in data["apollo"]
+
+
+def test_http_429_sets_short_cooldown_and_recovers_after_reset(db_session):
+    """HTTP 429 sets a short cooldown reset_date and auto-recovers once cooldown passes."""
+    hunter = HunterSourceAdapter(api_key="test_hunter_key")
+    svc = ProviderQuotaService(db_session)
+
+    mock_429 = MagicMock()
+    mock_429.status_code = 429
+    mock_429.headers = {"Retry-After": "45"}
+
+    query = ParsedQuery(
+        raw_query="Find CEO at Stripe",
+        role="CEO",
+        company="stripe.com",
+        country="Global",
+        limit=5,
+    )
+
+    with patch.object(httpx.Client, "get", return_value=mock_429):
+        hunter.discover(query)
+
+    assert hunter.quota.is_exhausted is True
+    assert hunter.quota.reset_date is not None
+    now = datetime.now(timezone.utc)
+    # Cooldown should be ~45 seconds (definitely under 5 minutes, not permanent)
+    assert timedelta(seconds=10) <= (hunter.quota.reset_date - now) <= timedelta(minutes=5)
+    assert hunter.quota.can_call is False
+
+    svc.save(hunter.quota)
+
+    # Simulate cooldown expiry in DB
+    from backend.app.models.provider_quota import ProviderQuotaRecord
+    from sqlalchemy import select
+    rec = db_session.scalars(select(ProviderQuotaRecord).where(ProviderQuotaRecord.provider_name == "Hunter.io")).first()
+    rec.reset_date = datetime.now(timezone.utc) - timedelta(seconds=5)
+    db_session.commit()
+
+    hunter_after = HunterSourceAdapter(api_key="test_hunter_key")
+    synced = svc.get_or_sync(hunter_after.quota)
+    assert synced.is_exhausted is False
+    assert synced.can_call is True
+
+
+def test_used_up_credits_sets_renewal_reset_date_and_recovers(db_session):
+    """Exhausting remaining credits sets a monthly renewal reset_date and unlocks after renewal."""
+    quota = ProviderQuota(provider_name="Hunter.io", is_active=True, remaining_credits=1)
+    quota.record_usage(credits_spent=1, renewal_days=30)
+
+    assert quota.remaining_credits == 0
+    assert quota.is_exhausted is True
+    assert quota.reset_date is not None
+    assert (quota.reset_date - datetime.now(timezone.utc)) >= timedelta(days=29)
+    assert quota.can_call is False
+
+    svc = ProviderQuotaService(db_session)
+    svc.save(quota)
+
+    # Fast-forward past renewal date
+    from backend.app.models.provider_quota import ProviderQuotaRecord
+    from sqlalchemy import select
+    rec = db_session.scalars(select(ProviderQuotaRecord).where(ProviderQuotaRecord.provider_name == "Hunter.io")).first()
+    rec.reset_date = datetime.now(timezone.utc) - timedelta(seconds=1)
+    db_session.commit()
+
+    fresh = ProviderQuota(provider_name="Hunter.io", is_active=True)
+    synced = svc.get_or_sync(fresh)
+    assert synced.is_exhausted is False
+    assert synced.remaining_credits is None
+    assert synced.can_call is True

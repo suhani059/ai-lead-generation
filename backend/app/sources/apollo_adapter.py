@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone, timedelta
 from typing import List, Optional, Dict, Any
 import httpx
 
@@ -109,8 +110,21 @@ class ApolloSourceAdapter(BaseSourceAdapter):
                 if remaining is not None and remaining.isdigit():
                     self.quota.remaining_credits = int(remaining)
 
-                if res.status_code in (402, 429):
-                    self.quota.mark_exhausted(f"Apollo.io quota or payment limit reached (HTTP {res.status_code})")
+                if res.status_code == 429:
+                    retry_hdr = res.headers.get("Retry-After")
+                    cooldown = int(retry_hdr) if retry_hdr and retry_hdr.isdigit() else 60
+                    self.quota.mark_exhausted(
+                        "Apollo.io rate limit exceeded (HTTP 429 cooldown)",
+                        cooldown_seconds=cooldown,
+                        preserve_credits=True,
+                    )
+                    return []
+
+                if res.status_code == 402:
+                    self.quota.mark_exhausted(
+                        "Apollo.io credits exhausted (HTTP 402)",
+                        reset_at=datetime.now(timezone.utc) + timedelta(days=30),
+                    )
                     return []
 
                 if res.status_code != 200:

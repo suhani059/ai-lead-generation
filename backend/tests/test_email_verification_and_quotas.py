@@ -81,6 +81,43 @@ def test_email_verification_nonexistent_domain(client: TestClient):
     assert data["details"]["status_note"] == "no MX records found for domain"
 
 
+def test_explicit_email_check_does_not_overwrite_person_email(client: TestClient):
+    """A user-supplied email address in /api/email/verify must NEVER overwrite person.email."""
+    c_res = client.post("/api/companies", json={"name": "Acme Corp", "domain": "acme-corp.example"})
+    company_id = c_res.json()["id"]
+
+    p_res = client.post(
+        "/api/people",
+        json={
+            "company_id": company_id,
+            "full_name": "Jane Smith",
+            "job_title": "Engineering Manager",
+            "email": "jane.smith@acme-corp.example",
+            "email_status": "verified",
+        },
+    )
+    person_id = p_res.json()["id"]
+
+    mock_mx = MagicMock()
+    mock_mx.exchange = "aspmx.l.google.com."
+
+    with patch("dns.resolver.resolve", return_value=[mock_mx]):
+        verify_res = client.post(
+            "/api/email/verify",
+            json={"person_id": person_id, "email": "arbitrary-user-guess@gmail.com"},
+        )
+
+    assert verify_res.status_code == 200
+    v_data = verify_res.json()
+    assert v_data["email"] == "arbitrary-user-guess@gmail.com"
+    assert v_data["details"]["explicit_address_only"] is True
+
+    # Database Person record must remain untouched!
+    person_after = client.get(f"/api/people/{person_id}").json()
+    assert person_after["email"] == "jane.smith@acme-corp.example"
+    assert person_after["email_status"] == "verified"
+
+
 def test_sliding_window_rate_limiter_exceeded_and_anti_spoof():
     # Create limiter with low threshold: 3 requests per minute
     limiter = SlidingWindowRateLimiter(requests_per_minute=3, requests_per_day=10)
